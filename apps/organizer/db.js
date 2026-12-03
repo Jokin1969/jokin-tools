@@ -178,6 +178,10 @@ migrateLegacyTemplates();
 // Evento sorpresa: la persona homenajeada no sabe nada.
 addColumn('org_events', 'is_surprise', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('org_events', 'surprise_note', 'TEXT');
+// Fecha real del cumpleaños y la nota (opcional, con su casilla) de por qué se celebra otro día.
+addColumn('org_events', 'honoree_birthday', 'TEXT');
+addColumn('org_events', 'date_note_enabled', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('org_events', 'date_note', 'TEXT');
 
 // Migraciones de una sola vez (lo que el organizador cambie después no se vuelve a pisar).
 db.exec('CREATE TABLE IF NOT EXISTS org_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -268,6 +272,7 @@ const EVENT_FIELDS = {
   gift_enabled: flag, gift_description: v => str(v, 600), gift_suggested_amount: amount,
   allow_signup: flag, show_guest_list: flag, notify_owner: flag,
   is_surprise: flag, surprise_note: v => str(v, 600),
+  honoree_birthday: date, date_note_enabled: flag, date_note: v => str(v, 600),
 };
 
 function cleanEventFields(input) {

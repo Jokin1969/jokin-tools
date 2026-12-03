@@ -97,3 +97,13 @@ test('aviso de sorpresa: por defecto con el nombre de pila, propio si lo hay, y 
   const secret = m.render(t.body, m.templateVars({ title: 'X', honoree_name: 'Ana', is_surprise: 1 }, { name: 'Luis' }));
   assert.ok(secret.startsWith('¡Hola Luis!\n\n🤫 ¡Es una sorpresa! Ana no sabe nada.'));
 });
+
+test('nota de la fecha: distancia en palabras y nada si no está activada', () => {
+  assert.equal(m.relativeWhen(7), 'una semana antes');
+  assert.equal(m.relativeWhen(3), '3 días antes');
+  assert.equal(m.relativeWhen(-1), 'un día después');
+  const ev = { honoree_name: 'Ana López', honoree_birthday: '2027-03-25', event_date: '2027-03-20' };
+  assert.equal(m.dateNoteText(ev), '');
+  assert.equal(m.dateNoteText({ ...ev, date_note_enabled: 1 }), '📅 Aunque el cumpleaños de Ana es el jueves 25 de marzo de 2027, lo celebramos 5 días antes para que pueda venir más gente.');
+  assert.equal(m.dateNoteDefault({ honoree_name: 'Ana' }), '', 'sin fecha real no hay propuesta');
+});

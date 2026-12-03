@@ -133,7 +133,7 @@ test('inscripción: pide nombre, apellidos, móvil, email, relación y la acepta
   assert.match(r1.body.token, /^[a-f0-9]{32}$/);
   await new Promise(r => setTimeout(r, 50));
   assert.ok(sent.some(m => m.to === 'iker@x.com' && m.text.includes(`/organizer/i/${r1.body.token}`)), 'le llega su enlace');
-  assert.ok(sent.some(m => m.to === 'ana.org@test.com' && /Se ha apuntado Iker Ugarte Lasa/.test(m.subject) && /Amigo de la carrera/.test(m.text)), 'aviso al organizador');
+  assert.ok(sent.some(m => m.to === 'ana.org@test.com' && /Iker Ugarte Lasa se ha apuntado/.test(m.subject) && /Amigo de la carrera/.test(m.text)), 'aviso al organizador');
 
   const a = (await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body.attendees[0];
   assert.equal(a.name, 'Iker Ugarte Lasa');
@@ -407,4 +407,52 @@ test('{sorpresa} se añade a las plantillas de antes UNA vez: si se quita, no vu
   odb.db.prepare('UPDATE org_templates SET body = ? WHERE id = ?').run('Sin aviso, a propósito.', reg.id);
   assert.equal(odb.migrateSurpriseTemplates(), 0);
   assert.equal(odb.getTemplate(event.id, reg.id).body, 'Sin aviso, a propósito.');
+});
+
+
+test('el enlace para apuntarse y el personal funcionan SIN cuenta; el panel y su API, no', async () => {
+  const { event } = await newEvent();
+  const r1 = await jsonOf(await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: { ...SIGNUP, email: 'sincuenta@x.com' } }));
+  for (const p of [`/organizer/e/${event.public_token}`, `/organizer/api/public/e/${event.public_token}`, `/organizer/i/${r1.body.token}`, `/organizer/api/public/i/${r1.body.token}`]) {
+    assert.equal((await call('GET', p)).status, 200, p);
+  }
+  for (const p of [`/organizer/api/events/${event.id}`, `/organizer/api/events/${event.id}/export.csv`, '/organizer/api/meta']) {
+    assert.equal((await call('GET', p)).status, 401, p);
+  }
+  assert.equal((await call('POST', `/organizer/api/events/${event.id}/attendees`, { body: { name: 'x' } })).status, 401);
+});
+
+test('email al organizador por cada inscripción: todos los datos, «Responder» va a la persona, y nada sin escapar', async () => {
+  const { event } = await newEvent();
+  sent.length = 0;
+  await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: {
+    ...SIGNUP, first_name: '<b>Iker</b>', email: 'ficha@x.com', relationship: 'Primo & amigo',
+  } });
+  await new Promise(res => setTimeout(res, 50));
+  const m = sent.find(x => x.to === 'ana.org@test.com');
+  assert.match(m.subject, /se ha apuntado/);
+  assert.equal(m.replyTo, 'ficha@x.com');
+  assert.ok(!m.html.includes('<b>Iker</b>'), 'el nombre no se cuela como HTML');
+  assert.ok(m.html.includes('&lt;b&gt;Iker&lt;/b&gt;'));
+  for (const bit of ['Ugarte Lasa', 'href="tel:633444555"', 'href="mailto:ficha@x.com"', 'Primo &amp; amigo', 'Aceptó el uso de sus datos', 'https://wa.me/34633444555', '/organizer#/e/', '1 persona viene']) {
+    assert.ok(m.html.includes(bit), bit);
+  }
+  assert.match(m.text, /Móvil: 633 444 555/);
+
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { notify_owner: false } });
+  sent.length = 0;
+  await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: { ...SIGNUP, email: 'callado@x.com' } });
+  await new Promise(res => setTimeout(res, 50));
+  assert.ok(!sent.some(x => x.to === 'ana.org@test.com'), 'con el aviso apagado, no llega');
+});
+
+test('nota de la fecha real: sólo si se marca, con propuesta calculada o con texto propio', async () => {
+  const b = await newEvent({ event_date: '2027-03-20', honoree_birthday: '2027-03-27', is_surprise: true });
+  const url = `/organizer/api/public/e/${b.event.public_token}`;
+  assert.match(b.date_note_default, /cumpleaños de Ana es el sábado 27 de marzo de 2027, lo celebramos una semana antes para que sea una auténtica sorpresa/);
+  assert.equal((await jsonOf(await call('GET', url))).body.event.date_note_text, null, 'sin marcar no sale');
+  await call('PUT', `/organizer/api/events/${b.event.id}`, { user: A, body: { date_note_enabled: true } });
+  assert.equal((await jsonOf(await call('GET', url))).body.event.date_note_text, b.date_note_default);
+  await call('PUT', `/organizer/api/events/${b.event.id}`, { user: A, body: { date_note: 'Su cumple cae en Semana Santa.' } });
+  assert.equal((await jsonOf(await call('GET', url))).body.event.date_note_text, 'Su cumple cae en Semana Santa.');
 });

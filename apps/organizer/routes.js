@@ -64,6 +64,7 @@ function publicEvent(ev, baseUrl) {
     ics_url: msg.eventSpan(ev) ? `/organizer/e/${ev.public_token}/calendario.ics` : null,
     rsvp_deadline_text: msg.longDate(ev.rsvp_deadline),
     surprise_text: msg.surpriseText(ev) || null,
+    date_note_text: msg.dateNoteText(ev) || null,
     gift_enabled: !!ev.gift_enabled, gift_description: ev.gift_description,
     gift_suggested_amount: ev.gift_suggested_amount, gift_suggested_text: msg.money(ev.gift_suggested_amount),
     allow_signup: !!ev.allow_signup, show_guest_list: !!ev.show_guest_list,
@@ -88,6 +89,43 @@ function notifyOwner(ev, subject, text) {
   mailer.sendEventEmail({ event: ev, to: owner.email, subject, text, attachIcs: false, forOwner: true })
     .catch(e => console.error('[organizer] aviso al organizador fallido:', e.message));
 }
+
+// La ficha completa de una persona al organizador (al apuntarse o al cambiar su
+// respuesta). Como notifyOwner: nunca tumba la petición del invitado.
+function ownerNotice(req, ev, a, { subject, heading, intro }) {
+  if (!ev.notify_owner || !mailer.smtpConfigured()) return;
+  const owner = authStore.getUserById(ev.user_id);
+  if (!owner || !owner.email) return;
+  const s = db.stats(ev.id);
+  const rsvp = { yes: '🎉 Sí, viene', no: '😢 No puede venir', maybe: '🤔 Aún no lo sabe', pending: 'Sin responder' };
+  const gift = { yes: '🙌 Participa', no: 'No participa', pending: 'Sin responder' };
+  const tel = a.phone ? `tel:${String(a.phone).replace(/[^\d+]/g, '')}` : null;
+  const rows = [
+    ['Nombre', a.first_name], ['Apellidos', a.last_name],
+    ['Móvil', a.phone, tel], ['Email', a.email, a.email ? `mailto:${a.email}` : null],
+    [`Relación con ${msg.firstName(ev.honoree_name) || 'quien celebra'}`, a.relationship],
+    ['¿Viene?', rsvp[a.rsvp]],
+    ev.gift_enabled ? ['Regalo', `${gift[a.gift]}${a.gift === 'yes' && Number.isFinite(a.gift_amount) ? ` · ${msg.money(a.gift_amount)}` : ''}`] : null,
+    ['Mensaje', a.guest_message],
+    ['Datos', a.consent_at ? `Aceptó el uso de sus datos el ${madridTime(a.consent_at)}` : 'Aún no ha aceptado el uso de sus datos'],
+  ].filter(r => r && r[1]);
+  const baseUrl = mailer.getBaseUrl(req);
+  const wa = msg.whatsappUrl(a.phone, `¡Hola ${a.first_name || ''}! `);
+  mailer.sendOwnerEmail({
+    event: ev, to: owner.email, replyTo: a.email, subject, heading, intro, rows,
+    buttons: [{ label: 'Ver en Organizer', url: `${baseUrl}/organizer#/e/${ev.id}/invitados` }, wa && { label: 'WhatsApp', url: wa, color: '#1FAF55' }],
+    footer: `${plural(s.yes, 'persona viene', 'personas vienen')} · ${plural(s.invited, 'persona', 'personas')} en la lista`,
+  }).catch(e => console.error('[organizer] aviso al organizador fallido:', e.message));
+}
+
+// SQLite guarda en UTC («2026-12-03 08:12:40»); al organizador, en hora de Madrid.
+function madridTime(ts) {
+  const d = new Date(String(ts).replace(' ', 'T') + 'Z');
+  return Number.isNaN(d.getTime()) ? String(ts)
+    : d.toLocaleString('es-ES', { timeZone: msg.TZ, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 function rsvpLabel(r) { return { yes: 'viene', no: 'no viene', maybe: 'aún no lo sabe', pending: 'sin responder' }[r] || r; }
 
@@ -182,7 +220,10 @@ router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res)
     }, 'signup');
     db.recordConsent(a.id);
     emailPersonalLink(ev, a, baseUrl);
-    notifyOwner(ev, `Se ha apuntado ${a.name}`, `${a.name} se ha apuntado a ${ev.title}.\n\nRelación: ${a.relationship}\nMóvil: ${a.phone}\nEmail: ${a.email}`);
+    ownerNotice(req, ev, db.getAttendee(ev.id, a.id), {
+      subject: `🎉 ${a.name} se ha apuntado`, heading: '¡Nueva inscripción!',
+      intro: `${a.name} se acaba de apuntar a ${ev.title}. Estos son sus datos:`,
+    });
     res.json({ status: 'created', token: a.token });
   } catch (e) { fail(res, e); }
 });
@@ -231,7 +272,11 @@ router.post('/api/public/i/:token/respond', guestLimiter, json, (req, res) => {
     const before = ctx.a;
     const after = db.respond(before, req.body || {});
     const changed = ['rsvp', 'gift', 'gift_amount', 'guest_message'].some(k => before[k] !== after[k]);
-    if (changed) notifyOwner(ctx.ev, `${after.name}: ${rsvpLabel(after.rsvp)}`, describeResponse(after));
+    if (changed) {
+      ownerNotice(req, ctx.ev, after, {
+        subject: `${after.name}: ${rsvpLabel(after.rsvp)}`, heading: 'Respuesta actualizada', intro: describeResponse(after),
+      });
+    }
     res.json(guestPayload(req, after, ctx.ev));
   } catch (e) { fail(res, e); }
 });
@@ -288,6 +333,7 @@ function eventBundle(req, ev) {
     event: { ...ev, photo_url: ev.honoree_photo ? `/organizer/photo/${ev.public_token}` : null, public_url: `${baseUrl}/organizer/e/${ev.public_token}` },
     preview: publicEvent(ev, baseUrl),
     surprise_default: msg.surpriseText({ ...ev, is_surprise: 1, surprise_note: null }),
+    date_note_default: msg.dateNoteDefault(ev),
     stats: db.stats(ev.id),
     groups: db.listGroups(ev.id),
     attendees: db.listAttendees(ev.id).map(a => ({

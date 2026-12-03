@@ -93,4 +93,42 @@ async function sendEventEmail({ event, to, subject, text, personalLink, eventLin
   });
 }
 
-module.exports = { smtpConfigured, sendEventEmail, setTransport, getBaseUrl, textToHtml };
+// ─── Aviso al organizador ──────────────────────────────────────────────────────
+// Una ficha con todos los datos de la persona: cada fila [etiqueta, valor, enlace?].
+// «Responder» le escribe a ella (replyTo), no al propio organizador.
+function sendOwnerEmail({ event, to, replyTo, subject, heading, intro, rows = [], buttons = [], footer }) {
+  const t = getTransport();
+  const photo = photoPath(event.honoree_photo);
+  const cell = 'padding:10px 0;border-bottom:1px solid #F5E6D8;vertical-align:top;';
+  const table = rows.map(([label, value, href]) => `<tr>
+      <td style="${cell}width:38%;color:#9A3412;font-size:13px;font-weight:700;">${esc(label)}</td>
+      <td style="${cell}color:#1C1917;font-size:15px;">${href ? `<a href="${esc(href)}" style="color:#C2410C;text-decoration:none;font-weight:600;">${esc(value)}</a>` : esc(value).replace(/\n/g, '<br>')}</td>
+    </tr>`).join('');
+  const btns = buttons.filter(Boolean).map(b => `<a href="${esc(b.url)}" style="display:inline-block;margin:4px;background:${b.color || '#EA580C'};color:#fff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:999px;font-size:14px;">${esc(b.label)}</a>`).join('');
+  const html = `<!DOCTYPE html><html lang="es"><body style="margin:0;background:#FFF7ED;font-family:'Segoe UI',Arial,sans-serif;padding:28px 12px;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:18px;overflow:hidden;border:1px solid #FED7AA;">
+      <tr><td style="background:linear-gradient(135deg,#F97316,#DB2777);padding:24px 28px;color:#fff;">
+        <table cellpadding="0" cellspacing="0"><tr>
+          ${photo ? '<td style="padding-right:14px;"><img src="cid:organizer-photo" alt="" width="56" height="56" style="width:56px;height:56px;border-radius:50%;object-fit:cover;border:2px solid #fff;display:block;"></td>' : ''}
+          <td><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.9;">${esc(event.title)}</div>
+            <div style="font-size:22px;font-weight:800;line-height:1.25;margin-top:2px;">${esc(heading)}</div></td>
+        </tr></table>
+      </td></tr>
+      <tr><td style="padding:22px 28px 6px;color:#1C1917;font-size:15px;line-height:1.55;">${textToHtml(intro)}
+        <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:4px;">${table}</table>
+        ${btns ? `<p style="margin:20px 0 8px;text-align:center;">${btns}</p>` : ''}
+      </td></tr>
+      ${footer ? `<tr><td style="padding:14px 28px;background:#FFF7ED;text-align:center;font-size:14px;font-weight:700;color:#9A3412;">${esc(footer)}</td></tr>` : ''}
+    </table>
+  </td></tr></table></body></html>`;
+  const text = [intro, '', ...rows.map(([l, v]) => `${l}: ${v}`), '', footer || ''].join('\n').trim();
+  const rawFrom = process.env.EMAIL_FROM || process.env.SMTP_USER || '';
+  const fromAddr = (/<([^>]+)>/.exec(rawFrom) || [])[1] || rawFrom;
+  return t.sendMail({
+    from: { name: 'Organizer', address: fromAddr }, to, replyTo: replyTo || undefined, subject, text, html,
+    attachments: photo ? [{ filename: 'foto.jpg', path: photo, cid: 'organizer-photo' }] : [],
+  });
+}
+
+module.exports = { smtpConfigured, sendEventEmail, sendOwnerEmail, setTransport, getBaseUrl, textToHtml };

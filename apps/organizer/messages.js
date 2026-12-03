@@ -95,6 +95,34 @@ function mailtoUrl(email, subject, body) {
 
 function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
 
+// «Una semana antes», «3 días antes»… entre la fecha real y la de la fiesta.
+function daysBetween(fromIso, toIso) {
+  const a = parseIsoDate(fromIso), b = parseIsoDate(toIso);
+  if (!a || !b) return null;
+  return Math.round((Date.UTC(b.y, b.mo - 1, b.d) - Date.UTC(a.y, a.mo - 1, a.d)) / 86400000);
+}
+function relativeWhen(days) {
+  const n = Math.abs(days), dir = days > 0 ? 'antes' : 'después';
+  const words = { 1: 'un día', 7: 'una semana', 14: 'dos semanas', 21: 'tres semanas' };
+  return `${words[n] || `${n} días`} ${dir}`;
+}
+
+// La nota sobre la fecha (el cumpleaños es tal día, pero lo celebramos otro): sólo si
+// el organizador la activa. Sin texto propio, una propuesta con las fechas puestas.
+function dateNoteDefault(ev) {
+  const who = firstName(ev.honoree_name) || 'la persona homenajeada';
+  const real = longDate(ev.honoree_birthday);
+  if (!real) return '';
+  const diff = daysBetween(ev.event_date, ev.honoree_birthday);
+  const when = diff ? `lo celebramos ${relativeWhen(diff)}` : 'lo celebramos otro día';
+  const why = ev.is_surprise ? 'para que sea una auténtica sorpresa 😉' : 'para que pueda venir más gente';
+  return `📅 Aunque el cumpleaños de ${who} es el ${real}, ${when} ${why}.`;
+}
+function dateNoteText(ev) {
+  if (!ev || !ev.date_note_enabled) return '';
+  return String(ev.date_note || '').trim() || dateNoteDefault(ev);
+}
+
 // El aviso de sorpresa: el texto propio del organizador o, si no puso ninguno, este.
 // Vacío si el evento no es sorpresa (y entonces la línea {sorpresa} no sale).
 function surpriseText(ev) {
@@ -210,6 +238,7 @@ const VARIABLES = [
   ['homenajeado', 'De quién es el evento'],
   ['evento', 'Título del evento'],
   ['sorpresa', 'Aviso de que es una sorpresa (sólo si lo es)'],
+  ['nota_fecha', 'Nota sobre la fecha real del cumpleaños (si está activada)'],
   ['resumen', 'Descripción breve'],
   ['detalles', 'En qué consiste el evento'],
   ['fecha', 'Fecha en letra'],
@@ -236,6 +265,7 @@ function templateVars(ev, attendee, { baseUrl = '', organizer = '' } = {}) {
     homenajeado: ev.honoree_name || '',
     evento: ev.title || '',
     sorpresa: surpriseText(ev),
+    nota_fecha: dateNoteText(ev),
     resumen: ev.summary || '',
     detalles: ev.details || '',
     fecha: longDate(ev.event_date),
@@ -362,5 +392,5 @@ module.exports = {
   TZ, VARIABLES, DEFAULT_TEMPLATES,
   longDate, timeRange, validTime, placeText, mapsUrl, mapsEmbedUrl, isHttpUrl, money,
   normalizePhone, whatsappUrl, whatsappShareUrl, isEmail, mailtoUrl, firstName,
-  eventSpan, googleCalendarUrl, buildIcs, icsFold, templateVars, render, surpriseText,
+  eventSpan, googleCalendarUrl, buildIcs, icsFold, templateVars, render, surpriseText, dateNoteText, dateNoteDefault, relativeWhen,
 };

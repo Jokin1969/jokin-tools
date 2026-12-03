@@ -76,6 +76,7 @@ function render() {
       ${ev.surprise_text ? `<div class="card g-surprise" role="note">${esc(ev.surprise_text)}</div>` : ''}
       ${MODE === 'invite' ? inviteHtml() : ''}
       ${factsHtml()}
+      ${ev.date_note_text ? `<div class="card g-datenote" role="note">${esc(ev.date_note_text)}</div>` : ''}
       ${ev.details ? `<div class="card"><p class="g-section-title">En qué consiste</p><div style="white-space:pre-wrap">${esc(ev.details)}</div></div>` : ''}
       ${MODE === 'event' ? signupHtml() : ''}
       ${MODE === 'invite' ? pollsHtml() + commentsHtml() : ''}

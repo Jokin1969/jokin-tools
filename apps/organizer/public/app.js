@@ -877,6 +877,18 @@ function tabComments(el) {
   $$('[data-del-c]', el).forEach(btn => btn.addEventListener('click', () => { if (confirm('¿Borrar esta opinión?')) act('DELETE', `/comments/${btn.dataset.delC}`, undefined, 'Borrada'); }));
 }
 
+function dateNoteSuggestion(honoree, bday, party, surprise) {
+  const who = String(honoree || '').trim().split(/\s+/)[0] || 'la persona homenajeada';
+  const d = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : null; };
+  const real = d(bday);
+  if (real === null) return '';
+  const realText = new Date(real).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
+  const diff = d(party) === null ? 0 : Math.round((real - d(party)) / 86400000);
+  const words = { 1: 'un día', 7: 'una semana', 14: 'dos semanas', 21: 'tres semanas' };
+  const when = diff ? `lo celebramos ${words[Math.abs(diff)] || `${Math.abs(diff)} días`} ${diff > 0 ? 'antes' : 'después'}` : 'lo celebramos otro día';
+  return `📅 Aunque el cumpleaños de ${who} es el ${realText}, ${when} ${surprise ? 'para que sea una auténtica sorpresa 😉' : 'para que pueda venir más gente'}.`;
+}
+
 // ─── Detalles ──────────────────────────────────────────────────────────────────
 function tabDetails(el) {
   const b = S.bundle, ev = b.event, p = b.preview;
@@ -908,6 +920,11 @@ function tabDetails(el) {
             <div class="field"><label for="d-et">Termina</label><input type="time" id="d-et" value="${v('end_time')}"></div>
           </div>
           <div class="field"><label for="d-dl">Fecha límite para confirmar</label><input type="date" id="d-dl" value="${v('rsvp_deadline')}"></div>
+          <div class="field"><label for="d-bday">Fecha real del cumpleaños</label><input type="date" id="d-bday" value="${v('honoree_birthday')}">
+            <span class="hint">Si la fiesta no cae el mismo día.</span></div>
+          <label class="check"><input type="checkbox" id="d-dnote-on" ${ck('date_note_enabled')}> <span>Enseñar a los que se apuntan una nota sobre la fecha</span></label>
+          <div class="field" id="d-dnote-box"${ev.date_note_enabled ? '' : ' hidden'}><textarea id="d-dnote" rows="3" maxlength="600" placeholder="${esc(b.date_note_default || 'Pon la fecha real del cumpleaños para ver una propuesta')}">${v('date_note')}</textarea>
+            <span class="hint">Sale debajo de la fecha en la página del evento. Añade el motivo que quieras (por ejemplo, que su cumpleaños cae en Semana Santa).</span></div>
         </div>
       </div>
       <div>
@@ -935,6 +952,16 @@ function tabDetails(el) {
       <button class="btn btn-primary btn-lg" type="submit">Guardar cambios</button>
     </div>
   </form>`;
+  // Al marcar la nota, si está vacía, se propone una con las fechas que haya ahora en el
+  // formulario (aunque aún no se hayan guardado).
+  $('#d-dnote-on', el).addEventListener('change', e => {
+    $('#d-dnote-box', el).hidden = !e.target.checked;
+    const ta = $('#d-dnote', el);
+    if (e.target.checked && !ta.value.trim()) {
+      ta.value = dateNoteSuggestion($('#d-hon', el).value, $('#d-bday', el).value, $('#d-date', el).value, $('#d-surprise', el).checked);
+      ta.focus(); ta.setSelectionRange(ta.value.length - 1, ta.value.length - 1);
+    }
+  });
   $('#d-photo-btn', el).addEventListener('click', () => $('#d-photo', el).click());
   $('#d-photo', el).addEventListener('change', e => uploadPhoto(e.target.files[0]));
   const pdel = $('#d-photo-del', el);
@@ -955,6 +982,7 @@ function tabDetails(el) {
       gift_enabled: $('#d-gift', el).checked, gift_description: val('#d-gd'), gift_suggested_amount: val('#d-ga'),
       allow_signup: $('#d-sign', el).checked,
       is_surprise: $('#d-surprise', el).checked, surprise_note: val('#d-snote'),
+      honoree_birthday: val('#d-bday') || null, date_note_enabled: $('#d-dnote-on', el).checked, date_note: val('#d-dnote'),
       show_guest_list: $('#d-list', el).checked, notify_owner: $('#d-notify', el).checked,
     }, 'Cambios guardados ✓');
   });
