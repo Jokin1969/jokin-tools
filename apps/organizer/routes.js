@@ -19,7 +19,7 @@ const PUB = path.join(__dirname, 'public');
 const json = express.json({ limit: '200kb' });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 const guestLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 40, message: 'Demasiadas peticiones. Espera unos minutos.' });
-const signupLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: 'Demasiadas inscripciones desde aquí. Espera unos minutos.' });
+const signupLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: 'Demasiadas inscripciones desde aquí. Espera unos minutos.' });
 
 function fail(res, err) {
   const status = err && err.status ? err.status : 500;
@@ -44,6 +44,12 @@ function organizerName(userId) {
   return u ? (u.name || u.email) : '';
 }
 
+// Lo que ve un invitado: el nombre, nunca el email de la cuenta.
+function publicOrganizerName(userId) {
+  const u = authStore.getUserById(userId);
+  return (u && u.name && u.name.trim()) || null;
+}
+
 // Lo que un invitado puede ver del evento: nada del organizador ni de los demás.
 function publicEvent(ev, baseUrl) {
   const link = `${baseUrl}/organizer/e/${ev.public_token}`;
@@ -59,7 +65,8 @@ function publicEvent(ev, baseUrl) {
     rsvp_deadline_text: msg.longDate(ev.rsvp_deadline),
     gift_enabled: !!ev.gift_enabled, gift_description: ev.gift_description,
     gift_suggested_amount: ev.gift_suggested_amount, gift_suggested_text: msg.money(ev.gift_suggested_amount),
-    allow_signup: !!ev.allow_signup, allow_companions: !!ev.allow_companions,
+    allow_signup: !!ev.allow_signup, show_guest_list: !!ev.show_guest_list,
+    organizer: publicOrganizerName(ev.user_id), consent_version: db.CONSENT_VERSION,
     public_url: link,
   };
 }
@@ -68,7 +75,7 @@ function guestSummary(ev) {
   const s = db.stats(ev.id);
   return {
     people: s.people,
-    guests: ev.show_guest_list ? db.guestList(ev.id).map(g => ({ name: g.name, group: g.group_name, companions: g.companions })) : null,
+    guests: ev.show_guest_list ? db.guestList(ev.id).map(g => ({ name: g.name, group: g.group_name })) : null,
   };
 }
 
@@ -85,7 +92,6 @@ function rsvpLabel(r) { return { yes: 'viene', no: 'no viene', maybe: 'aún no l
 
 function describeResponse(a) {
   const parts = [`${a.name} ${rsvpLabel(a.rsvp)}`];
-  if (a.rsvp === 'yes' && a.companions) parts.push(`con ${a.companions} acompañante${a.companions > 1 ? 's' : ''}`);
   if (a.gift === 'yes') parts.push(`participa en el regalo${Number.isFinite(a.gift_amount) ? ` con ${msg.money(a.gift_amount)}` : ''}`);
   if (a.gift === 'no') parts.push('no participa en el regalo');
   return parts.join(', ') + '.' + (a.guest_message ? `\n\nMensaje: «${a.guest_message}»` : '');
@@ -145,7 +151,8 @@ router.get('/api/public/e/:token', (req, res) => {
   });
 });
 
-// Inscripción desde la página pública. Si el email ya está en la lista NO se toca
+// Inscripción desde la página pública: apuntarse ES venir. Cada persona se apunta por
+// sí misma (también quien acompaña a otra). Si el email ya está en la lista NO se toca
 // nada: se le manda su enlace personal a ese email (quien escribe un email ajeno no
 // puede cambiar la respuesta de otro).
 router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res) => {
@@ -154,7 +161,12 @@ router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res)
     if (!ev) return res.status(404).json({ error: 'Evento no encontrado.' });
     if (!ev.allow_signup) return res.status(403).json({ error: 'La inscripción libre está cerrada para este evento.' });
     const b = req.body || {};
+    const missing = [['first_name', 'el nombre'], ['last_name', 'los apellidos'], ['relationship', 'tu relación con quien celebra']]
+      .filter(([k]) => !String(b[k] || '').trim()).map(([, label]) => label);
+    if (missing.length) return res.status(400).json({ error: `Falta ${missing.join(', ')}.` });
     if (!msg.isEmail(b.email)) return res.status(400).json({ error: 'Pon un email válido: ahí te llegará tu enlace.' });
+    if (!msg.normalizePhone(b.phone)) return res.status(400).json({ error: 'Pon un móvil válido (con prefijo si no es de España).' });
+    if (b.consent !== true) return res.status(400).json({ error: 'Para apuntarte tienes que aceptar el uso de tus datos para este evento.' });
     const baseUrl = mailer.getBaseUrl(req);
 
     const existing = db.findAttendeeByEmail(ev.id, b.email);
@@ -163,11 +175,13 @@ router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res)
       return res.json({ status: 'exists', emailed });
     }
 
-    const a = db.addAttendee(ev.id, { name: b.name, email: b.email, phone: b.phone, group_name: b.group_name }, 'signup');
-    const updated = db.respond(a, b);
-    emailPersonalLink(ev, updated, baseUrl);
-    notifyOwner(ev, `Nueva inscripción: ${updated.name}`, `${describeResponse(updated)}\n\nGrupo: ${updated.group_name || 'sin grupo'} · ${updated.email}${updated.phone ? ` · ${updated.phone}` : ''}`);
-    res.json({ status: 'created', token: updated.token });
+    const a = db.addAttendee(ev.id, {
+      first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, relationship: b.relationship, rsvp: 'yes',
+    }, 'signup');
+    db.recordConsent(a.id);
+    emailPersonalLink(ev, a, baseUrl);
+    notifyOwner(ev, `Se ha apuntado ${a.name}`, `${a.name} se ha apuntado a ${ev.title}.\n\nRelación: ${a.relationship}\nMóvil: ${a.phone}\nEmail: ${a.email}`);
+    res.json({ status: 'created', token: a.token });
   } catch (e) { fail(res, e); }
 });
 
@@ -178,14 +192,24 @@ function guestCtx(req, res) {
   return { a, ev };
 }
 
+// Nada se guarda de alguien que no ha aceptado el uso de sus datos. Quien se apuntó
+// solo ya aceptó; a quien metió el organizador se le pide la primera vez que responde.
+function needsConsent(ctx, body, res) {
+  if (ctx.a.consent_at) return false;
+  if (body && body.consent === true) { db.recordConsent(ctx.a.id); ctx.a = db.getAttendee(ctx.ev.id, ctx.a.id); return false; }
+  res.status(403).json({ error: 'Antes, acepta el uso de tus datos para este evento.', consent_required: true });
+  return true;
+}
+
 function guestPayload(req, a, ev) {
   return {
     mode: 'invite',
     event: publicEvent(ev, mailer.getBaseUrl(req)),
     me: {
-      name: a.name, group_name: a.group_name, phone: a.phone, email: a.email,
-      rsvp: a.rsvp, companions: a.companions, gift: a.gift, gift_amount: a.gift_amount,
-      guest_message: a.guest_message, responded: !!a.responded_at,
+      name: a.name, first_name: a.first_name, last_name: a.last_name, relationship: a.relationship,
+      phone: a.phone, email: a.email,
+      rsvp: a.rsvp, gift: a.gift, gift_amount: a.gift_amount,
+      guest_message: a.guest_message, responded: !!a.responded_at, consented: !!a.consent_at,
     },
     polls: db.listPolls(ev.id, a.id),
     comments: db.listComments(ev.id).map(c => ({ id: c.id, name: c.name, group: c.group_name, text: c.text, created_at: c.created_at, mine: c.attendee_id === a.id })),
@@ -201,10 +225,10 @@ router.get('/api/public/i/:token', (req, res) => {
 router.post('/api/public/i/:token/respond', guestLimiter, json, (req, res) => {
   try {
     const ctx = guestCtx(req, res);
-    if (!ctx) return;
+    if (!ctx || needsConsent(ctx, req.body, res)) return;
     const before = ctx.a;
     const after = db.respond(before, req.body || {});
-    const changed = ['rsvp', 'companions', 'gift', 'gift_amount', 'guest_message'].some(k => before[k] !== after[k]);
+    const changed = ['rsvp', 'gift', 'gift_amount', 'guest_message'].some(k => before[k] !== after[k]);
     if (changed) notifyOwner(ctx.ev, `${after.name}: ${rsvpLabel(after.rsvp)}`, describeResponse(after));
     res.json(guestPayload(req, after, ctx.ev));
   } catch (e) { fail(res, e); }
@@ -213,7 +237,7 @@ router.post('/api/public/i/:token/respond', guestLimiter, json, (req, res) => {
 router.post('/api/public/i/:token/vote', guestLimiter, json, (req, res) => {
   try {
     const ctx = guestCtx(req, res);
-    if (!ctx) return;
+    if (!ctx || needsConsent(ctx, req.body, res)) return;
     db.vote(ctx.a, Number((req.body || {}).poll_id), (req.body || {}).choices);
     res.json(guestPayload(req, ctx.a, ctx.ev));
   } catch (e) { fail(res, e); }
@@ -222,7 +246,7 @@ router.post('/api/public/i/:token/vote', guestLimiter, json, (req, res) => {
 router.post('/api/public/i/:token/comments', guestLimiter, json, (req, res) => {
   try {
     const ctx = guestCtx(req, res);
-    if (!ctx) return;
+    if (!ctx || needsConsent(ctx, req.body, res)) return;
     db.addComment(ctx.a, (req.body || {}).text);
     res.json(guestPayload(req, ctx.a, ctx.ev));
   } catch (e) { fail(res, e); }
@@ -233,6 +257,16 @@ router.delete('/api/public/i/:token/comments/:id', guestLimiter, (req, res) => {
   if (!ctx) return;
   db.deleteComment(ctx.ev.id, Number(req.params.id), ctx.a.id);
   res.json(guestPayload(req, ctx.a, ctx.ev));
+});
+
+// Derecho de supresión, sin pedírselo a nadie: borra a la persona con sus votos y
+// opiniones. Al organizador le llega un aviso (sin los datos ya borrados).
+router.delete('/api/public/i/:token', guestLimiter, (req, res) => {
+  const ctx = guestCtx(req, res);
+  if (!ctx) return;
+  db.deleteAttendee(ctx.ev.id, ctx.a.id);
+  notifyOwner(ctx.ev, `${ctx.a.name} ha borrado sus datos`, `${ctx.a.name} ha usado «Borrar mis datos» en ${ctx.ev.title}: ya no está en la lista.`);
+  res.json({ deleted: true });
 });
 
 // ═══════════════════════════════ ORGANIZADOR ═════════════════════════════════
@@ -257,6 +291,7 @@ function eventBundle(req, ev) {
       ...a, personal_url: `${baseUrl}/organizer/i/${a.token}`, wa_number: msg.normalizePhone(a.phone),
     })),
     templates: db.listTemplates(ev.id),
+    links: db.listLinks(ev.id),
     polls: db.listPolls(ev.id),
     comments: db.listComments(ev.id),
     messages: db.listMessages(ev.id, 60),
@@ -264,7 +299,7 @@ function eventBundle(req, ev) {
 }
 
 router.get('/api/meta', (req, res) => {
-  res.json({ types: db.EVENT_TYPES, variables: msg.VARIABLES, smtp: mailer.smtpConfigured(), organizer: organizerName(req.user.id) });
+  res.json({ types: db.EVENT_TYPES, variables: msg.VARIABLES, link_kinds: db.LINK_KINDS, smtp: mailer.smtpConfigured(), organizer: organizerName(req.user.id) });
 });
 
 router.get('/api/events', (req, res) => {
@@ -272,6 +307,7 @@ router.get('/api/events', (req, res) => {
     id: e.id, type: e.type, title: e.title, honoree_name: e.honoree_name, event_date: e.event_date,
     date_text: msg.longDate(e.event_date), place_name: e.place_name,
     photo_url: e.honoree_photo ? `/organizer/photo/${e.public_token}` : null,
+    public_url: `${mailer.getBaseUrl(req)}/organizer/e/${e.public_token}`,
     invited: e.invited, yes: e.yes, people: e.people,
   })));
 });
@@ -387,6 +423,23 @@ router.delete('/api/events/:id/attendees/:aid', (req, res) => {
   res.json(eventBundle(req, ev));
 });
 
+router.post('/api/events/:id/links', json, (req, res) => {
+  try {
+    const ev = ownEvent(req, res);
+    if (!ev) return;
+    const b = req.body || {};
+    db.addLink(ev.id, Number(b.attendee_id), Number(b.other_id), b.kind);
+    res.status(201).json(eventBundle(req, ev));
+  } catch (e) { fail(res, e); }
+});
+
+router.delete('/api/events/:id/links/:lid', (req, res) => {
+  const ev = ownEvent(req, res);
+  if (!ev) return;
+  db.deleteLink(ev.id, Number(req.params.lid));
+  res.json(eventBundle(req, ev));
+});
+
 router.get('/api/events/:id/export.csv', (req, res) => {
   const ev = ownEvent(req, res);
   if (!ev) return;
@@ -397,10 +450,17 @@ router.get('/api/events/:id/export.csv', (req, res) => {
   };
   const rsvp = { yes: 'Sí', no: 'No', maybe: 'Quizá', pending: 'Sin respuesta' };
   const gift = { yes: 'Sí', no: 'No', pending: 'Sin respuesta' };
-  const lines = [['Nombre', 'Grupo', 'Teléfono', 'Email', 'Asiste', 'Acompañantes', 'Regalo', 'Aportación', 'Mensaje', 'Notas'].join(';')];
+  const kinds = Object.fromEntries(db.LINK_KINDS.map(k => [k.id, k.label]));
+  const links = new Map();
+  for (const l of db.listLinks(ev.id)) {
+    if (!links.has(l.attendee_id)) links.set(l.attendee_id, []);
+    links.get(l.attendee_id).push(`${kinds[l.kind]} ${l.other_name}`);
+  }
+  const lines = [['Nombre', 'Apellidos', 'Relación', 'Grupo', 'Móvil', 'Email', 'Asiste', 'Regalo', 'Aportación', 'Vínculos', 'Aceptó datos', 'Mensaje', 'Notas'].join(';')];
   for (const a of db.listAttendees(ev.id)) {
-    lines.push([a.name, a.group_name, a.phone, a.email, rsvp[a.rsvp], a.companions, gift[a.gift],
-      Number.isFinite(a.gift_amount) ? String(a.gift_amount).replace('.', ',') : '', a.guest_message, a.notes].map(cell).join(';'));
+    lines.push([a.first_name, a.last_name, a.relationship, a.group_name, a.phone, a.email, rsvp[a.rsvp], gift[a.gift],
+      Number.isFinite(a.gift_amount) ? String(a.gift_amount).replace('.', ',') : '', (links.get(a.id) || []).join(', '),
+      a.consent_at ? `${a.consent_at} UTC (${a.consent_version})` : '', a.guest_message, a.notes].map(cell).join(';'));
   }
   const file = `${ev.title.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'evento'}.csv`;
   res.set('Content-Type', 'text/csv; charset=utf-8');

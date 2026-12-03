@@ -36,7 +36,7 @@ db.exec(`
     gift_description      TEXT,
     gift_suggested_amount REAL,
     allow_signup          INTEGER NOT NULL DEFAULT 1,
-    allow_companions      INTEGER NOT NULL DEFAULT 1,
+    allow_companions      INTEGER NOT NULL DEFAULT 1,   -- sin uso: cada acompañante se apunta como persona
     show_guest_list       INTEGER NOT NULL DEFAULT 1,
     notify_owner          INTEGER NOT NULL DEFAULT 1,
     public_token          TEXT NOT NULL UNIQUE,
@@ -53,7 +53,7 @@ db.exec(`
     email             TEXT,
     group_name        TEXT,
     rsvp              TEXT NOT NULL DEFAULT 'pending' CHECK(rsvp IN ('pending','yes','no','maybe')),
-    companions        INTEGER NOT NULL DEFAULT 0 CHECK(companions >= 0 AND companions <= 20),
+    companions        INTEGER NOT NULL DEFAULT 0 CHECK(companions >= 0 AND companions <= 20),  -- sin uso, ídem
     gift              TEXT NOT NULL DEFAULT 'pending' CHECK(gift IN ('pending','yes','no')),
     gift_amount       REAL,
     notes             TEXT,
@@ -119,6 +119,62 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_org_msg_event ON org_messages(event_id, id);
 `);
 
+// ─── Migraciones: lo añadido después de la primera versión ─────────────────────
+function addColumn(table, col, def) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  }
+}
+// Nombre y apellidos por separado; relación con la persona homenajeada; y la prueba
+// de que aceptó el uso de sus datos (cuándo y con qué versión del texto).
+addColumn('org_attendees', 'first_name', 'TEXT');
+addColumn('org_attendees', 'last_name', 'TEXT');
+addColumn('org_attendees', 'relationship', 'TEXT');
+addColumn('org_attendees', 'consent_at', 'DATETIME');
+addColumn('org_attendees', 'consent_version', 'TEXT');
+for (const r of db.prepare('SELECT id, name FROM org_attendees WHERE first_name IS NULL').all()) {
+  const n = splitName(r.name);
+  db.prepare('UPDATE org_attendees SET first_name = ?, last_name = ? WHERE id = ?').run(n.first, n.last, r.id);
+}
+
+// Vínculos entre asistentes que define el organizador («acompaña a», «amiga de»…).
+// Todos entran como personas de pleno derecho; esto es sólo una anotación encima.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS org_links (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    INTEGER NOT NULL REFERENCES org_events(id) ON DELETE CASCADE,
+    attendee_id INTEGER NOT NULL REFERENCES org_attendees(id) ON DELETE CASCADE,
+    other_id    INTEGER NOT NULL REFERENCES org_attendees(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    UNIQUE (attendee_id, other_id, kind)
+  );
+  CREATE INDEX IF NOT EXISTS idx_org_links_event ON org_links(event_id);
+`);
+
+// La invitación por defecto pedía «dinos si vienes acompañado/a»: los acompañantes
+// ahora se apuntan como personas. Se cambia sólo si nadie la ha tocado.
+const LEGACY_INVITACION = `¡Hola {nombre}!
+
+Estamos organizando una celebración: {evento}.
+{resumen}
+
+📅 {fecha}
+🕗 {hora}
+📍 {lugar}
+
+¿Te apuntas? Confírmalo aquí (y dinos si vienes acompañado/a):
+{enlace}
+
+Confirma antes del {fecha_limite}.
+
+¡Un abrazo!
+{organizador}`;
+function migrateLegacyTemplates() {
+  const current = DEFAULT_TEMPLATES.find(t => t.kind === 'invitacion').body;
+  return db.prepare("UPDATE org_templates SET body = ? WHERE kind = 'invitacion' AND body = ?").run(current, LEGACY_INVITACION).changes;
+}
+migrateLegacyTemplates();
+
 console.log('[organizer] Tables ready at:', DB_PATH);
 
 const EVENT_TYPES = [
@@ -179,7 +235,7 @@ const EVENT_FIELDS = {
   place_name: v => str(v, 160), place_address: v => str(v, 300), maps_url: v => str(v, 1000),
   rsvp_deadline: date,
   gift_enabled: flag, gift_description: v => str(v, 600), gift_suggested_amount: amount,
-  allow_signup: flag, allow_companions: flag, show_guest_list: flag, notify_owner: flag,
+  allow_signup: flag, show_guest_list: flag, notify_owner: flag,
 };
 
 function cleanEventFields(input) {
@@ -226,7 +282,7 @@ function listEvents(userId) {
     SELECT e.*,
       (SELECT COUNT(*) FROM org_attendees a WHERE a.event_id = e.id) AS invited,
       (SELECT COUNT(*) FROM org_attendees a WHERE a.event_id = e.id AND a.rsvp = 'yes') AS yes,
-      (SELECT COALESCE(SUM(1 + a.companions), 0) FROM org_attendees a WHERE a.event_id = e.id AND a.rsvp = 'yes') AS people
+      (SELECT COUNT(*) FROM org_attendees a WHERE a.event_id = e.id AND a.rsvp = 'yes') AS people
     FROM org_events e WHERE e.user_id = ?
     ORDER BY (e.event_date IS NULL), e.event_date DESC, e.id DESC
   `).all(userId);
@@ -258,18 +314,30 @@ function deleteEvent(id, userId) {
 }
 
 // ─── Asistentes ────────────────────────────────────────────────────────────────
+function splitName(full) {
+  const parts = String(full || '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts[0] || null, last: parts.slice(1).join(' ') || null };
+}
+
 function cleanAttendee(input) {
   const out = {};
-  if ('name' in input) out.name = str(input.name, 120);
+  if ('first_name' in input || 'last_name' in input) {
+    out.first_name = str(input.first_name, 60);
+    out.last_name = str(input.last_name, 90);
+  } else if ('name' in input) {
+    const n = splitName(str(input.name, 150));
+    out.first_name = n.first; out.last_name = n.last;
+  }
+  if ('first_name' in out) out.name = [out.first_name, out.last_name].filter(Boolean).join(' ') || null;
   if ('phone' in input) out.phone = str(input.phone, 40);
   if ('email' in input) out.email = email(input.email);
+  if ('relationship' in input) out.relationship = str(input.relationship, 120);
   if ('group_name' in input) out.group_name = str(input.group_name, 60);
   if ('notes' in input) out.notes = str(input.notes, 1000);
   if ('guest_message' in input) out.guest_message = str(input.guest_message, 1000);
   if ('rsvp' in input) { if (!RSVP.includes(input.rsvp)) throw httpError(400, 'Respuesta no válida.'); out.rsvp = input.rsvp; }
   if ('gift' in input) { if (!GIFT.includes(input.gift)) throw httpError(400, 'Respuesta de regalo no válida.'); out.gift = input.gift; }
   if ('gift_amount' in input) out.gift_amount = amount(input.gift_amount);
-  if ('companions' in input) out.companions = int(input.companions, 0, 20) || 0;
   return out;
 }
 
@@ -305,6 +373,12 @@ function listAttendees(eventId) {
 }
 
 function updateAttendee(eventId, id, input) {
+  const prev = getAttendee(eventId, id);
+  if (!prev) return null;
+  // Cambiar sólo el nombre o sólo los apellidos conserva la otra mitad.
+  if (input && ('first_name' in input || 'last_name' in input)) {
+    input = { first_name: prev.first_name, last_name: prev.last_name, ...input };
+  }
   const f = cleanAttendee(input);
   if ('name' in f && !f.name) throw httpError(400, 'Falta el nombre.');
   const cols = Object.keys(f);
@@ -326,11 +400,10 @@ function deleteAttendee(eventId, id) {
 // Lo que un invitado puede cambiar desde su enlace personal, y nada más.
 function respond(attendee, input) {
   const allowed = {};
-  for (const k of ['rsvp', 'companions', 'gift', 'gift_amount', 'guest_message', 'phone']) {
+  for (const k of ['rsvp', 'gift', 'gift_amount', 'guest_message', 'phone']) {
     if (input && k in input) allowed[k] = input[k];
   }
   const f = cleanAttendee(allowed);
-  if (f.rsvp && f.rsvp !== 'yes') f.companions = 0;
   if (f.gift && f.gift !== 'yes') f.gift_amount = null;
   const cols = Object.keys(f);
   if (cols.length) {
@@ -345,7 +418,8 @@ function listGroups(eventId) {
     WHERE event_id = ? AND group_name IS NOT NULL GROUP BY lower(group_name) ORDER BY lower(group_name)`).all(eventId);
 }
 
-// Cifras del evento. Personas = confirmados + sus acompañantes. Lo recaudado estima
+// Cifras del evento. Cada persona cuenta por sí misma (los acompañantes se apuntan
+// como uno más). Lo recaudado estima
 // con la aportación sugerida a quien dijo que sí sin decir cuánto.
 function stats(eventId) {
   const ev = getEventById(eventId);
@@ -360,7 +434,7 @@ function stats(eventId) {
     for (const s of [total, byGroup.get(g)]) {
       s.invited++;
       s[a.rsvp]++;
-      if (a.rsvp === 'yes') s.people += 1 + (a.companions || 0);
+      if (a.rsvp === 'yes') s.people++;
       s[`gift_${a.gift}`]++;
       if (a.gift === 'yes') s.gift_total += Number.isFinite(a.gift_amount) ? a.gift_amount : suggested;
     }
@@ -371,7 +445,7 @@ function stats(eventId) {
 
 // Para los invitados: quién viene (sólo nombre y grupo, nunca contacto).
 function guestList(eventId) {
-  return db.prepare(`SELECT name, group_name, companions FROM org_attendees
+  return db.prepare(`SELECT name, group_name FROM org_attendees
     WHERE event_id = ? AND rsvp = 'yes' ORDER BY lower(COALESCE(group_name, '~')), lower(name)`).all(eventId);
 }
 
@@ -387,6 +461,41 @@ function listMessages(eventId, limit = 100) {
   return db.prepare(`SELECT m.*, a.name AS attendee_name FROM org_messages m
     LEFT JOIN org_attendees a ON a.id = m.attendee_id
     WHERE m.event_id = ? ORDER BY m.id DESC LIMIT ?`).all(eventId, limit);
+}
+
+// ─── Consentimiento ────────────────────────────────────────────────────────────
+// Versión del texto legal que se enseña al apuntarse: si cambia, las aceptaciones
+// anteriores siguen diciendo qué texto aceptaron.
+const CONSENT_VERSION = '2026-12-v1';
+
+function recordConsent(attendeeId) {
+  db.prepare('UPDATE org_attendees SET consent_at = CURRENT_TIMESTAMP, consent_version = ? WHERE id = ? AND consent_at IS NULL')
+    .run(CONSENT_VERSION, attendeeId);
+}
+
+// ─── Vínculos entre asistentes ─────────────────────────────────────────────────
+const LINK_KINDS = [
+  { id: 'acompanante', label: 'Acompañante de' },
+  { id: 'pareja', label: 'Pareja de' },
+  { id: 'amistad', label: 'Amigo/a de' },
+  { id: 'familia', label: 'Familiar de' },
+  { id: 'trabajo', label: 'Compañero/a de trabajo de' },
+  { id: 'otro', label: 'Relacionado/a con' },
+];
+
+function addLink(eventId, attendeeId, otherId, kind) {
+  if (!LINK_KINDS.some(k => k.id === kind)) throw httpError(400, 'Tipo de vínculo no válido.');
+  if (Number(attendeeId) === Number(otherId)) throw httpError(400, 'Una persona no se vincula consigo misma.');
+  if (!getAttendee(eventId, attendeeId) || !getAttendee(eventId, otherId)) throw httpError(404, 'Asistente no encontrado.');
+  db.prepare('INSERT OR IGNORE INTO org_links (event_id, attendee_id, other_id, kind) VALUES (?, ?, ?, ?)')
+    .run(eventId, attendeeId, otherId, kind);
+}
+function listLinks(eventId) {
+  return db.prepare(`SELECT l.id, l.attendee_id, l.other_id, l.kind, o.name AS other_name FROM org_links l
+    JOIN org_attendees o ON o.id = l.other_id WHERE l.event_id = ? ORDER BY l.id`).all(eventId);
+}
+function deleteLink(eventId, id) {
+  return db.prepare('DELETE FROM org_links WHERE id = ? AND event_id = ?').run(id, eventId).changes > 0;
 }
 
 // ─── Plantillas ────────────────────────────────────────────────────────────────
@@ -487,7 +596,8 @@ module.exports = {
   db, EVENT_TYPES, RSVP, GIFT, httpError,
   createEvent, getEvent, getEventById, getEventByPublicToken, listEvents, updateEvent, setEventPhoto, deleteEvent,
   addAttendee, getAttendee, getAttendeeByToken, findAttendeeByEmail, listAttendees, updateAttendee, deleteAttendee,
-  respond, listGroups, stats, guestList, markContacted, listMessages,
+  respond, listGroups, stats, guestList, markContacted, listMessages, splitName,
+  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION,
   listTemplates, getTemplate, saveTemplate, deleteTemplate,
   createPoll, listPolls, vote, setPollClosed, deletePoll,
   addComment, listComments, deleteComment,

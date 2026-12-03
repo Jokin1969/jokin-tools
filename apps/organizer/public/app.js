@@ -113,9 +113,30 @@ async function route() {
     catch (e) { app.innerHTML = `<p class="notice err">${esc(e.message)}</p><p><a href="#/">← Volver</a></p>`; return; }
     S.selected.clear(); S.quickTplId = null; S.quick.clear(); S.msg = { tplId: null, audience: 'all', waDone: new Set(), queue: null };
     S.people = { q: '', group: '', status: '' };
+    renderEvent();
+    return;
   }
   renderEvent();
+  refreshBundle();
 }
+
+// La gente se apunta mientras el panel está abierto: al cambiar de pestaña o volver a
+// la ventana se piden los datos otra vez. Con un modal abierto no se repinta, para no
+// pisar lo que se esté escribiendo.
+let refreshing = false;
+async function refreshBundle() {
+  if (!S.bundle || refreshing) return;
+  refreshing = true;
+  try {
+    const fresh = await api('GET', `/events/${S.bundle.event.id}`);
+    if (S.bundle && fresh.event.id === S.bundle.event.id && JSON.stringify(fresh) !== JSON.stringify(S.bundle)) {
+      setBundle(fresh);
+      if (!modalEl) renderEvent();
+    }
+  } catch { /* sin red: se queda lo que había */ }
+  finally { refreshing = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBundle(); });
 
 function setBundle(b) {
   S.bundle = b;
@@ -143,9 +164,14 @@ async function renderList() {
       <span style="min-width:0">
         <div class="ev-title">${esc(e.title)}</div>
         <div class="ev-meta">${esc(e.date_text || 'Sin fecha')}${e.place_name ? ' · ' + esc(e.place_name) : ''}</div>
-        <div class="ev-nums"><span class="chip">${plural(e.invited, 'invitado', 'invitados')}</span><span class="pill yes">${plural(e.people, 'persona viene', 'personas vienen')}</span></div>
+        <div class="ev-nums"><span class="chip">${plural(e.invited, 'persona', 'personas')} en la lista</span><span class="pill yes">${plural(e.yes, 'viene', 'vienen')}</span></div>
+        <button class="btn btn-ghost btn-sm ev-copy" type="button" data-copy-url="${esc(e.public_url)}">${ICON.copy.replace('<svg', '<svg width="14" height="14"')} Copiar enlace para apuntarse</button>
       </span>
     </a>`).join('')}</div>`;
+  $$('[data-copy-url]').forEach(btn => btn.addEventListener('click', ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    copyText(btn.dataset.copyUrl, 'Enlace para apuntarse copiado');
+  }));
 }
 
 // ─── Nuevo evento: tipo → «¿de quién?» ─────────────────────────────────────────
@@ -165,7 +191,7 @@ function openNewBirthday(type) {
   openModal({
     title: '🎂 ¿De quién es el cumpleaños?',
     body: `<form id="f-new" autocomplete="off">
-      <div class="field"><label for="n-name">Nombre y apellidos *</label><input type="text" id="n-name" required maxlength="120" placeholder="Ana García López"></div>
+      <div class="field"><label for="n-name">Nombre y apellidos de quien cumple *</label><input type="text" id="n-name" required maxlength="120" placeholder="Ana García López"></div>
       <div class="row">
         <div class="field"><label for="n-age">¿Cuántos cumple?</label><input type="number" id="n-age" min="1" max="150" placeholder="40"></div>
         <div class="field"><label for="n-date">Fecha de la celebración</label><input type="date" id="n-date"></div>
@@ -209,8 +235,8 @@ function openNewBirthday(type) {
           }
           setBundle(bundle);
           closeModal();
-          location.hash = `#/e/${bundle.event.id}/invitados`;
-          toast('¡Evento creado! Ahora, los invitados 🎉');
+          location.hash = `#/e/${bundle.event.id}/resumen`;
+          toast('¡Evento creado! Copia el enlace y pásalo para que se apunten 🎉');
         } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Crear evento'; }
       });
     },
@@ -243,15 +269,15 @@ function renderEvent() {
         </div>
       </div>
       <div class="ev-head-actions">
-        <a class="btn btn-ghost btn-sm" href="${esc(ev.public_url)}" target="_blank" rel="noopener">Página pública ↗</a>
-        <button class="btn btn-ghost btn-sm" type="button" id="copy-public">${ICON.link.replace('<svg', '<svg width="16" height="16"')} Copiar enlace</button>
+        <button class="btn btn-primary btn-sm" type="button" id="copy-public">${ICON.copy.replace('<svg', '<svg width="16" height="16"')} Copiar enlace para apuntarse</button>
+        <a class="btn btn-ghost btn-sm" href="${esc(ev.public_url)}" target="_blank" rel="noopener">Ver la página ↗</a>
         <a class="btn btn-wa btn-sm" href="https://wa.me/?text=${encodeURIComponent(shareText(b))}" target="_blank" rel="noopener" title="Abre WhatsApp y eliges el grupo">${ICON.wa.replace('<svg', '<svg width="16" height="16"')} Compartir</a>
         <a class="btn btn-ghost btn-sm" href="${API}/events/${ev.id}/export.csv">⬇ Excel</a>
       </div>
     </div>
     <nav class="tabs">${TABS.map(([k, label]) => `<a class="tab${S.tab === k ? ' on' : ''}" href="#/e/${ev.id}/${k}">${label}${counts[k] ? ` <span class="n">${counts[k]}</span>` : ''}</a>`).join('')}</nav>
     <section id="tab"></section>`;
-  $('#copy-public').addEventListener('click', () => copyText(ev.public_url, 'Enlace de la página pública copiado'));
+  $('#copy-public').addEventListener('click', () => copyText(ev.public_url, 'Enlace para apuntarse copiado'));
   $('#head-photo').addEventListener('change', e => uploadPhoto(e.target.files[0]));
   ({ resumen: tabSummary, invitados: tabPeople, mensajes: tabMessages, votaciones: tabPolls, opiniones: tabComments, detalles: tabDetails }[S.tab] || tabSummary)($('#tab'));
 }
@@ -286,8 +312,15 @@ function tabSummary(el) {
   const msgBtn = (tpl, aud, label) => `<button class="btn btn-ghost btn-sm" type="button" data-go-msg="${tpl}" data-aud="${aud}">${label}</button>`;
 
   el.innerHTML = `
+    <div class="card share-card">
+      <div><h2 style="margin-bottom:4px">Enlace para que la gente se apunte</h2>
+        <p class="muted" style="margin:0 0 10px">Pásalo por WhatsApp o por donde quieras. Lleva a la página del evento, aunque falten datos por decidir: cada persona se apunta con su nombre, móvil, email y relación con ${esc(ev.honoree_name || 'quien celebra')}. Si alguien viene con otra persona, esa también se apunta.</p></div>
+      <div class="share-row"><input class="input" type="text" readonly value="${esc(ev.public_url)}" id="share-url" aria-label="Enlace para apuntarse">
+        <button class="btn btn-primary" type="button" id="share-copy">${ICON.copy.replace('<svg', '<svg width="16" height="16"')} Copiar</button>
+        <a class="btn btn-wa" href="https://wa.me/?text=${encodeURIComponent(shareText(b))}" target="_blank" rel="noopener">${ICON.wa.replace('<svg', '<svg width="16" height="16"')} WhatsApp</a></div>
+    </div>
     <div class="kpis">
-      <div class="kpi hl"><div class="k">Vienen</div><div class="v">${s.people}</div><div class="s">${plural(s.yes, 'confirmación', 'confirmaciones')}${s.people > s.yes ? ` + ${plural(s.people - s.yes, 'acompañante', 'acompañantes')}` : ''}</div></div>
+      <div class="kpi hl"><div class="k">Vienen</div><div class="v">${s.yes}</div><div class="s">${s.invited ? `de ${plural(s.invited, 'persona', 'personas')} en la lista` : 'Aún nadie'}</div></div>
       <div class="kpi"><div class="k">Invitados</div><div class="v">${s.invited}</div><div class="s">${pct}% ha respondido</div></div>
       <div class="kpi"><div class="k">No vienen</div><div class="v">${s.no}</div></div>
       <div class="kpi"><div class="k">Sin responder</div><div class="v">${s.pending + s.maybe}</div><div class="s">${s.maybe ? `${s.maybe} con «quizá»` : '&nbsp;'}</div></div>
@@ -309,6 +342,8 @@ function tabSummary(el) {
         <tbody>${s.groups.map(g => `<tr><td><span class="chip">${esc(g.group)}</span></td><td class="num">${g.invited}</td><td class="num"><strong>${g.people}</strong></td><td class="num">${g.no}</td><td class="num">${g.pending + g.maybe}</td>${ev.gift_enabled ? `<td class="num">${g.gift_yes} · ${money(g.gift_total) || '0 €'}</td>` : ''}</tr>`).join('')}</tbody>
       </table></div>` : '<p class="muted">Cuando añadas invitados con su grupo (familia, amigos de la carrera, del pueblo…) verás aquí el reparto.</p>'}</div>
     </div>`;
+  $('#share-copy', el).addEventListener('click', () => copyText(ev.public_url, 'Enlace para apuntarse copiado'));
+  $('#share-url', el).addEventListener('focus', e => e.target.select());
   $$('[data-go]', el).forEach(btn => btn.addEventListener('click', () => go(btn.dataset.go)));
   $$('[data-go-msg]', el).forEach(btn => btn.addEventListener('click', () => {
     const t = S.bundle.templates.find(x => x.kind === btn.dataset.goMsg);
@@ -326,7 +361,7 @@ function filteredPeople() {
     if (status) {
       if (status.startsWith('gift_') ? a.gift !== status.slice(5) : a.rsvp !== status) return false;
     }
-    if (needle && ![a.name, a.email, a.phone, a.group_name].some(v => (v || '').toLowerCase().includes(needle))) return false;
+    if (needle && ![a.name, a.email, a.phone, a.group_name, a.relationship].some(v => (v || '').toLowerCase().includes(needle))) return false;
     return true;
   });
 }
@@ -336,7 +371,7 @@ function tabPeople(el) {
   if (!S.quickTplId && b.templates.length) S.quickTplId = (b.templates.find(t => t.kind === 'invitacion') || b.templates[0]).id;
   el.innerHTML = `
     <div class="toolbar">
-      <input class="grow" type="search" id="pq" placeholder="Buscar por nombre, teléfono, email…" value="${esc(S.people.q)}">
+      <input class="grow" type="search" id="pq" placeholder="Buscar por nombre, móvil, email, relación…" value="${esc(S.people.q)}">
       <select id="pstatus">
         <option value="">Todas las respuestas</option>
         ${Object.entries(RSVP).map(([k, v]) => `<option value="${k}"${S.people.status === k ? ' selected' : ''}>${v}</option>`).join('')}
@@ -409,11 +444,17 @@ function drawPeople() {
   drawBulk();
 }
 
+function kindLabel(id) { return (S.meta.link_kinds.find(k => k.id === id) || { label: id }).label; }
+function linksOf(attendeeId) {
+  return S.bundle.links.filter(l => l.attendee_id === attendeeId).map(l => `${kindLabel(l.kind).toLowerCase()} ${l.other_name}`);
+}
+
 function personRow(a) {
   const gift = S.bundle.event.gift_enabled;
   const sub = [
-    a.source === 'signup' ? 'se apuntó desde la página' : '',
-    a.rsvp === 'yes' && a.companions ? `+${a.companions} acompañante${a.companions > 1 ? 's' : ''}` : '',
+    a.relationship || '',
+    ...linksOf(a.id),
+    a.source === 'signup' ? 'se apuntó por el enlace' : '',
     a.last_contacted_at ? `contactado ${when(a.last_contacted_at)}` : '',
   ].filter(Boolean).join(' · ');
   const contact = (val, what, cls) => val
@@ -494,40 +535,60 @@ async function updatePerson(id, fields) {
 function groupOptions() { return S.bundle.groups.map(g => `<option value="${esc(g.name)}">`).join(''); }
 
 function openPerson(a) {
-  const ed = !!a; a = a || { rsvp: 'pending', gift: 'pending', companions: 0 };
-  const gift = S.bundle.event.gift_enabled;
+  const ed = !!a; a = a || { rsvp: 'pending', gift: 'pending' };
+  const b = S.bundle, gift = b.event.gift_enabled;
+  const links = ed ? b.links.filter(l => l.attendee_id === a.id) : [];
+  const others = ed ? b.attendees.filter(x => x.id !== a.id) : [];
   openModal({
-    title: ed ? `Editar · ${a.name}` : 'Añadir invitado',
+    title: ed ? `Editar · ${a.name}` : 'Añadir persona',
     body: `<form id="f-person" autocomplete="off">
-      <div class="field"><label for="pp-name">Nombre y apellidos *</label><input type="text" id="pp-name" required maxlength="120" value="${esc(a.name || '')}"></div>
       <div class="row">
-        <div class="field"><label for="pp-phone">Teléfono</label><input type="tel" id="pp-phone" maxlength="40" value="${esc(a.phone || '')}" placeholder="600 11 22 33"><span class="hint">Sin prefijo se entiende +34.</span></div>
+        <div class="field"><label for="pp-first">Nombre *</label><input type="text" id="pp-first" required maxlength="60" value="${esc(a.first_name || '')}"></div>
+        <div class="field"><label for="pp-last">Apellidos</label><input type="text" id="pp-last" maxlength="90" value="${esc(a.last_name || '')}"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="pp-phone">Móvil</label><input type="tel" id="pp-phone" maxlength="40" value="${esc(a.phone || '')}" placeholder="600 11 22 33"><span class="hint">Sin prefijo se entiende +34.</span></div>
         <div class="field"><label for="pp-email">Email</label><input type="email" id="pp-email" maxlength="200" value="${esc(a.email || '')}"></div>
       </div>
-      <div class="field"><label for="pp-group">Grupo</label><input type="text" id="pp-group" list="pp-groups" maxlength="60" value="${esc(a.group_name || '')}" placeholder="Familia, Amigos del pueblo, Carrera…"><datalist id="pp-groups">${groupOptions()}</datalist></div>
+      <div class="field"><label for="pp-rel">Relación con ${esc(b.event.honoree_name || 'quien celebra')}</label><input type="text" id="pp-rel" maxlength="120" value="${esc(a.relationship || '')}" placeholder="Hermana, amigo de la carrera, compañera de trabajo…"></div>
+      <div class="field"><label for="pp-group">Grupo (para ordenar)</label><input type="text" id="pp-group" list="pp-groups" maxlength="60" value="${esc(a.group_name || '')}" placeholder="Familia, Amigos del pueblo, Carrera…"><datalist id="pp-groups">${groupOptions()}</datalist></div>
       <div class="row">
         <div class="field"><label for="pp-rsvp">¿Viene?</label><select id="pp-rsvp">${Object.entries(RSVP).map(([k, v]) => `<option value="${k}"${a.rsvp === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label for="pp-comp">Acompañantes</label><input type="number" id="pp-comp" min="0" max="20" value="${a.companions || 0}"></div>
+        ${gift ? `<div class="field"><label for="pp-gift">Regalo</label><select id="pp-gift">${Object.entries({ pending: 'Sin responder', yes: 'Participa', no: 'No participa' }).map(([k, v]) => `<option value="${k}"${a.gift === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label for="pp-amount">Aportación (€)</label><input type="number" id="pp-amount" min="0" step="0.5" value="${Number.isFinite(a.gift_amount) ? a.gift_amount : ''}"></div>` : ''}
       </div>
-      ${gift ? `<div class="row">
-        <div class="field"><label for="pp-gift">Regalo</label><select id="pp-gift">${Object.entries({ pending: 'Sin responder', yes: 'Participa', no: 'No participa' }).map(([k, v]) => `<option value="${k}"${a.gift === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label for="pp-amount">Aportación (€)</label><input type="number" id="pp-amount" min="0" step="0.5" value="${Number.isFinite(a.gift_amount) ? a.gift_amount : ''}"></div>
-      </div>` : ''}
       <div class="field"><label for="pp-notes">Notas privadas</label><textarea id="pp-notes" rows="2" maxlength="1000">${esc(a.notes || '')}</textarea><span class="hint">Sólo las ves tú.</span></div>
-      ${ed ? `<div class="notice">Su enlace personal: <a href="${esc(a.personal_url)}" target="_blank" rel="noopener">${esc(a.personal_url)}</a></div>` : ''}
-    </form>`,
+    </form>
+    ${ed ? `<div class="field"><span class="label">Vínculos con otras personas de la lista</span>
+      <div id="pp-links">${links.map(l => `<div class="link-row"><span>${esc(kindLabel(l.kind))} <strong>${esc(l.other_name)}</strong></span><button class="copy" type="button" data-unlink="${l.id}" title="Quitar">✕</button></div>`).join('') || '<p class="hint" style="margin:2px 0 8px">Ninguno. Por ejemplo: «Acompañante de Luis», «Amigo/a de Marta».</p>'}</div>
+      ${others.length ? `<div class="link-add"><select id="pp-kind">${S.meta.link_kinds.map(k => `<option value="${k.id}">${esc(k.label)}</option>`).join('')}</select>
+        <select id="pp-other">${others.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+        <button class="btn btn-ghost btn-sm" type="button" id="pp-link">Añadir vínculo</button></div>` : ''}
+    </div>
+    <div class="notice">${a.consent_at ? `🔒 Aceptó el uso de sus datos el ${esc(when(a.consent_at))}.` : '🔓 Aún no ha aceptado el uso de sus datos: se le pedirá la primera vez que abra su enlace.'}<br>
+      Su enlace personal: <a href="${esc(a.personal_url)}" target="_blank" rel="noopener">${esc(a.personal_url)}</a></div>` : ''}`,
     footer: `<button class="btn btn-ghost" type="button" data-close>Cancelar</button><button class="btn btn-primary" type="submit" form="f-person">${ed ? 'Guardar' : 'Añadir'}</button>`,
     onMount: el => {
       $('[data-close]', el).addEventListener('click', closeModal);
+      $$('[data-unlink]', el).forEach(x => x.addEventListener('click', async () => {
+        if (await act('DELETE', `/links/${x.dataset.unlink}`)) openPerson(S.bundle.attendees.find(z => z.id === a.id));
+      }));
+      const add = $('#pp-link', el);
+      if (add) add.addEventListener('click', async () => {
+        if (await act('POST', '/links', { attendee_id: a.id, other_id: Number($('#pp-other', el).value), kind: $('#pp-kind', el).value }, 'Vínculo añadido ✓')) {
+          openPerson(S.bundle.attendees.find(z => z.id === a.id));
+        }
+      });
       $('#f-person', el).addEventListener('submit', async e => {
         e.preventDefault();
         const body = {
-          name: $('#pp-name', el).value, phone: $('#pp-phone', el).value, email: $('#pp-email', el).value,
-          group_name: $('#pp-group', el).value, rsvp: $('#pp-rsvp', el).value, companions: $('#pp-comp', el).value,
-          notes: $('#pp-notes', el).value,
+          first_name: $('#pp-first', el).value, last_name: $('#pp-last', el).value,
+          phone: $('#pp-phone', el).value, email: $('#pp-email', el).value, relationship: $('#pp-rel', el).value,
+          group_name: $('#pp-group', el).value, rsvp: $('#pp-rsvp', el).value, notes: $('#pp-notes', el).value,
         };
         if (gift) { body.gift = $('#pp-gift', el).value; body.gift_amount = $('#pp-amount', el).value; }
-        const r = await act(ed ? 'PUT' : 'POST', ed ? `/attendees/${a.id}` : '/attendees', body, ed ? 'Guardado ✓' : `${body.name} añadido ✓`);
+        const who = [body.first_name, body.last_name].filter(Boolean).join(' ');
+        const r = await act(ed ? 'PUT' : 'POST', ed ? `/attendees/${a.id}` : '/attendees', body, ed ? 'Guardado ✓' : `${who} añadido ✓`);
         if (r) { if (ed) closeModal(); else openPerson(null); }
       });
     },
@@ -855,9 +916,8 @@ function tabDetails(el) {
           <div class="field"><label for="d-ga">Aportación sugerida por persona (€)</label><input type="number" id="d-ga" min="0" step="0.5" value="${v('gift_suggested_amount')}"></div>
         </div>
         <div class="card"><h2>Página pública</h2>
-          <label class="check"><input type="checkbox" id="d-sign" ${ck('allow_signup')}> Cualquiera con el enlace puede apuntarse (con su email)</label>
-          <label class="check"><input type="checkbox" id="d-comp" ${ck('allow_companions')}> Pueden venir con acompañantes</label>
-          <label class="check"><input type="checkbox" id="d-list" ${ck('show_guest_list')}> Los invitados ven quién viene (sólo nombre y grupo)</label>
+          <label class="check"><input type="checkbox" id="d-sign" ${ck('allow_signup')}> Cualquiera con el enlace puede apuntarse</label>
+          <label class="check"><input type="checkbox" id="d-list" ${ck('show_guest_list')}> Los invitados ven quién viene (sólo nombre y apellidos)</label>
           <label class="check"><input type="checkbox" id="d-notify" ${ck('notify_owner')}> Avisarme por email cuando alguien responda</label>
         </div>
       </div>
@@ -885,7 +945,7 @@ function tabDetails(el) {
       event_date: val('#d-date') || null, start_time: val('#d-st') || null, end_time: val('#d-et') || null, rsvp_deadline: val('#d-dl') || null,
       place_name: val('#d-pn'), place_address: val('#d-pa'), maps_url: val('#d-mu'),
       gift_enabled: $('#d-gift', el).checked, gift_description: val('#d-gd'), gift_suggested_amount: val('#d-ga'),
-      allow_signup: $('#d-sign', el).checked, allow_companions: $('#d-comp', el).checked,
+      allow_signup: $('#d-sign', el).checked,
       show_guest_list: $('#d-list', el).checked, notify_owner: $('#d-notify', el).checked,
     }, 'Cambios guardados ✓');
   });

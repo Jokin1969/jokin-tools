@@ -64,7 +64,7 @@ function buildHtml({ event, text, personalLink, hasPhoto }) {
         ${textToHtml(text)}
         ${button}
       </td></tr>
-      <tr><td style="padding:14px 30px;background:#FFF7ED;text-align:center;font-size:12px;color:#9A3412;">Organizado con Organizer · Jokin's Tools</td></tr>
+      <tr><td style="padding:14px 30px;background:#FFF7ED;text-align:center;font-size:12px;line-height:1.5;color:#9A3412;">Recibes este email porque estás en la lista de «${esc(event.title)}». Tus datos sólo se usan para organizar este evento; si no quieres recibir más mensajes o quieres que se borren, responde a este correo.</td></tr>
     </table>
   </td></tr></table></body></html>`;
 }

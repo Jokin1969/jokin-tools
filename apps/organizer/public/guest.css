@@ -38,3 +38,10 @@
 .g-sticky .btn { width: 100%; }
 .g-foot { text-align: center; font-size: 12px; color: var(--dim); margin-top: 28px; }
 @media (max-width: 420px) { .g-hero h1 { font-size: 23px; } .choice { font-size: 13px; } }
+.consent { background: #fff; border: 1px solid var(--line-2); border-radius: 12px; padding: 12px; font-size: 14px; line-height: 1.45; margin-top: 4px; }
+.privacy { margin: 8px 0 14px; font-size: 13px; color: var(--muted); }
+.privacy summary { cursor: pointer; color: var(--brand-d); font-weight: 600; padding: 4px 0; }
+.privacy dl { margin: 8px 0 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; }
+.privacy dt { font-weight: 700; color: var(--ink); }
+.privacy dd { margin: 0; }
+@media (max-width: 480px) { .privacy dl { grid-template-columns: 1fr; } .privacy dd { margin-bottom: 6px; } }

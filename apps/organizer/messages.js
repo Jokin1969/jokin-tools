@@ -196,6 +196,7 @@ function buildIcs(ev, { uid, url, now = new Date() } = {}) {
 const VARIABLES = [
   ['nombre', 'Nombre de pila del invitado'],
   ['nombre_completo', 'Nombre y apellidos del invitado'],
+  ['relacion', 'Su relación con la persona homenajeada'],
   ['homenajeado', 'De quién es el evento'],
   ['evento', 'Título del evento'],
   ['resumen', 'Descripción breve'],
@@ -218,8 +219,9 @@ function templateVars(ev, attendee, { baseUrl = '', organizer = '' } = {}) {
   const eventLink = ev.public_token ? `${base}/organizer/e/${ev.public_token}` : '';
   const personal = attendee && attendee.token ? `${base}/organizer/i/${attendee.token}` : eventLink;
   return {
-    nombre: attendee ? firstName(attendee.name) : '',
+    nombre: attendee ? (attendee.first_name || firstName(attendee.name)) : '',
     nombre_completo: attendee ? String(attendee.name || '').trim() : '',
+    relacion: attendee ? String(attendee.relationship || '').trim() : '',
     homenajeado: ev.honoree_name || '',
     evento: ev.title || '',
     resumen: ev.summary || '',
@@ -266,8 +268,11 @@ Estamos organizando una celebración: {evento}.
 🕗 {hora}
 📍 {lugar}
 
-¿Te apuntas? Confírmalo aquí (y dinos si vienes acompañado/a):
+¿Te apuntas? Confírmalo aquí:
 {enlace}
+
+Si viene alguien contigo, que se apunte también con su nombre en este enlace:
+{enlace_evento}
 
 Confirma antes del {fecha_limite}.
 

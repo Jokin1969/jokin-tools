@@ -84,6 +84,8 @@ test('asistentes: email repetido en el mismo evento → 409; pegar lista reconoc
   assert.equal(r.body.added, 2);
   assert.deepEqual(r.body.skipped.map(s => s.line), [4], 'la línea vacía se ignora; la de sólo teléfono no tiene nombre');
   const people = Object.fromEntries(r.body.bundle.attendees.map(a => [a.name, a]));
+  assert.equal(people['Marta Ruiz'].first_name, 'Marta');
+  assert.equal(people['Marta Ruiz'].last_name, 'Ruiz');
   assert.equal(people['Marta Ruiz'].group_name, 'Pueblo');
   assert.equal(people['Marta Ruiz'].wa_number, '34600112233');
   assert.equal(people.Koldo.group_name, 'Familia');
@@ -103,59 +105,140 @@ test('la página pública no enseña contactos ni enlaces personales', async () 
   }
   const pub = JSON.parse(raw);
   assert.equal(pub.event.date_text, 'domingo 14 de marzo de 2027');
-  assert.deepEqual(pub.guests, [{ name: 'Pepa Secreta', group: 'Carrera', companions: 0 }]);
+  assert.deepEqual(pub.guests, [{ name: 'Pepa Secreta', group: 'Carrera' }]);
+  assert.equal(pub.event.organizer, null, 'sin nombre en la cuenta no se cae al email');
+  store.db.prepare('UPDATE users SET name = ? WHERE id = ?').run('Ana Organizadora', A.id);
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/public/e/${token}`))).body.event.organizer, 'Ana Organizadora');
+  store.db.prepare("UPDATE users SET name = '' WHERE id = ?").run(A.id);
   assert.deepEqual(pub.groups, ['Carrera']);
 
   await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { show_guest_list: false } });
   assert.equal((await jsonOf(await call('GET', `/organizer/api/public/e/${token}`))).body.guests, null);
 });
 
-test('inscripción pública: crea y devuelve el enlace; con un email ya apuntado NO cambia nada', async () => {
+const SIGNUP = { first_name: 'Iker', last_name: 'Ugarte Lasa', email: 'iker@x.com', phone: '633 444 555', relationship: 'Amigo de la carrera', consent: true };
+
+test('inscripción: pide nombre, apellidos, móvil, email, relación y la aceptación; apuntarse es venir', async () => {
   const { event } = await newEvent();
   const url = `/organizer/api/public/e/${event.public_token}/signup`;
+  for (const [k, v] of [['first_name', ''], ['last_name', ''], ['relationship', ' '], ['email', 'no'], ['phone', '12'], ['consent', undefined], ['consent', 'true']]) {
+    const r = await jsonOf(await call('POST', url, { body: { ...SIGNUP, [k]: v } }));
+    assert.equal(r.status, 400, `${k}=${v}`);
+  }
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body.attendees.length, 0, 'nada a medias');
+
   sent.length = 0;
-  const r1 = await jsonOf(await call('POST', url, { body: { name: 'Iker', email: 'iker@x.com', group_name: 'Pueblo', rsvp: 'yes', companions: 1, gift: 'yes', gift_amount: '15,5' } }));
+  const r1 = await jsonOf(await call('POST', url, { body: { ...SIGNUP, rsvp: 'no', gift: 'yes', group_name: 'Colado' } }));
   assert.equal(r1.body.status, 'created');
   assert.match(r1.body.token, /^[a-f0-9]{32}$/);
   await new Promise(r => setTimeout(r, 50));
   assert.ok(sent.some(m => m.to === 'iker@x.com' && m.text.includes(`/organizer/i/${r1.body.token}`)), 'le llega su enlace');
-  assert.ok(sent.some(m => m.to === 'ana.org@test.com' && /Nueva inscripción: Iker/.test(m.subject)), 'aviso al organizador');
+  assert.ok(sent.some(m => m.to === 'ana.org@test.com' && /Se ha apuntado Iker Ugarte Lasa/.test(m.subject) && /Amigo de la carrera/.test(m.text)), 'aviso al organizador');
 
-  const r2 = await jsonOf(await call('POST', url, { body: { name: 'Impostor', email: 'IKER@x.com', rsvp: 'no' } }));
-  assert.equal(r2.body.status, 'exists');
-  assert.ok(!('token' in r2.body), 'no entrega el enlace de otro');
-  const me = (await jsonOf(await call('GET', `/organizer/api/public/i/${r1.body.token}`))).body.me;
-  assert.equal(me.rsvp, 'yes');
-  assert.equal(me.name, 'Iker');
-  assert.equal(me.gift_amount, 15.5);
-
-  assert.equal((await call('POST', url, { body: { name: 'Sin email' } })).status, 400);
-  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { allow_signup: false } });
-  assert.equal((await call('POST', url, { body: { name: 'Tarde', email: 'tarde@x.com' } })).status, 403);
+  const a = (await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body.attendees[0];
+  assert.equal(a.name, 'Iker Ugarte Lasa');
+  assert.equal(a.relationship, 'Amigo de la carrera');
+  assert.equal(a.rsvp, 'yes', 'apuntarse es venir');
+  assert.equal(a.gift, 'pending', 'el regalo no se decide al apuntarse');
+  assert.equal(a.group_name, null, 'el grupo lo pone el organizador');
+  assert.ok(a.consent_at, 'queda la prueba de la aceptación');
+  assert.equal(a.consent_version, odb.CONSENT_VERSION);
 });
 
-test('enlace personal: responder, y las cifras salen bien (acompañantes, regalo con importe sugerido)', async () => {
+test('inscripción con un email ya apuntado: NO cambia nada y no entrega el enlace', async () => {
+  const { event } = await newEvent();
+  const url = `/organizer/api/public/e/${event.public_token}/signup`;
+  const r1 = await jsonOf(await call('POST', url, { body: SIGNUP }));
+  const r2 = await jsonOf(await call('POST', url, { body: { ...SIGNUP, first_name: 'Impostor', email: 'IKER@x.com' } }));
+  assert.equal(r2.body.status, 'exists');
+  assert.ok(!('token' in r2.body));
+  const me = (await jsonOf(await call('GET', `/organizer/api/public/i/${r1.body.token}`))).body.me;
+  assert.equal(me.first_name, 'Iker');
+
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { allow_signup: false } });
+  assert.equal((await call('POST', url, { body: { ...SIGNUP, email: 'tarde@x.com' } })).status, 403);
+});
+
+test('a quien metió el organizador se le pide aceptar antes de guardar nada suyo', async () => {
+  const { event } = await newEvent();
+  const t = (await addPerson(event.id, { name: 'Manual Pérez' })).body.attendees[0].token;
+  const r = await jsonOf(await call('POST', `/organizer/api/public/i/${t}/respond`, { body: { rsvp: 'yes' } }));
+  assert.equal(r.status, 403);
+  assert.equal(r.body.consent_required, true);
+  assert.equal((await call('POST', `/organizer/api/public/i/${t}/comments`, { body: { text: 'hola' } })).status, 403);
+  const ok = await jsonOf(await call('POST', `/organizer/api/public/i/${t}/respond`, { body: { rsvp: 'yes', consent: true } }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.me.consented, true);
+  assert.equal(ok.body.me.rsvp, 'yes');
+});
+
+test('enlace personal: cada persona cuenta por sí misma y el regalo suma con el importe sugerido', async () => {
   const { event } = await newEvent();
   await addPerson(event.id, { name: 'Uno', group_name: 'Familia' });
   await addPerson(event.id, { name: 'Dos', group_name: 'Familia' });
   const bundle = (await addPerson(event.id, { name: 'Tres', group_name: 'Carrera' })).body;
   const tok = n => bundle.attendees.find(a => a.name === n).token;
 
-  const resp = async (n, body) => jsonOf(await call('POST', `/organizer/api/public/i/${tok(n)}/respond`, { body }));
-  await resp('Uno', { rsvp: 'yes', companions: 2, gift: 'yes', gift_amount: 30 });
+  const resp = async (n, body) => jsonOf(await call('POST', `/organizer/api/public/i/${tok(n)}/respond`, { body: { consent: true, ...body } }));
+  await resp('Uno', { rsvp: 'yes', gift: 'yes', gift_amount: 30 });
   await resp('Dos', { rsvp: 'yes', gift: 'yes' });
-  const r = await resp('Tres', { rsvp: 'no', companions: 5, gift: 'no', gift_amount: 99, name: 'Hackeado' });
-  assert.equal(r.body.me.companions, 0, 'si no viene, sin acompañantes');
+  const r = await resp('Tres', { rsvp: 'no', gift: 'no', gift_amount: 99, name: 'Hackeado', relationship: 'x' });
   assert.equal(r.body.me.gift_amount, null);
   assert.equal(r.body.me.name, 'Tres', 'el nombre no se cambia desde el enlace');
+  assert.equal(r.body.me.relationship, null, 'la relación tampoco');
 
   const s = (await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body.stats;
   assert.equal(s.invited, 3);
   assert.equal(s.yes, 2);
-  assert.equal(s.people, 4, 'Uno + 2 acompañantes + Dos');
+  assert.equal(s.people, 2);
   assert.equal(s.gift_yes, 2);
   assert.equal(s.gift_total, 50, '30 + 20 sugeridos');
-  assert.deepEqual(s.groups.map(g => [g.group, g.people]), [['Carrera', 0], ['Familia', 4]]);
+  assert.deepEqual(s.groups.map(g => [g.group, g.people]), [['Carrera', 0], ['Familia', 2]]);
+});
+
+test('vínculos: «acompañante de», «amiga de»… sólo entre personas del mismo evento', async () => {
+  const { event } = await newEvent();
+  const other = (await newEvent()).event;
+  const foreign = (await addPerson(other.id, { name: 'Ajena' })).body.attendees[0];
+  await addPerson(event.id, { name: 'Luis Pérez' });
+  const b = (await addPerson(event.id, { name: 'Marta Ruiz' })).body;
+  const [luis, marta] = ['Luis Pérez', 'Marta Ruiz'].map(n => b.attendees.find(a => a.name === n));
+  const add = async body => jsonOf(await call('POST', `/organizer/api/events/${event.id}/links`, { user: A, body }));
+  assert.equal((await add({ attendee_id: marta.id, other_id: luis.id, kind: 'acompanante' })).status, 201);
+  const r = await add({ attendee_id: marta.id, other_id: luis.id, kind: 'amistad' });
+  assert.deepEqual(r.body.links.map(l => [l.attendee_id, l.kind, l.other_name]), [[marta.id, 'acompanante', 'Luis Pérez'], [marta.id, 'amistad', 'Luis Pérez']]);
+  assert.equal((await add({ attendee_id: marta.id, other_id: marta.id, kind: 'amistad' })).status, 400);
+  assert.equal((await add({ attendee_id: marta.id, other_id: foreign.id, kind: 'amistad' })).status, 404);
+  assert.equal((await add({ attendee_id: marta.id, other_id: luis.id, kind: 'novio' })).status, 400);
+
+  const csv = Buffer.from(await (await call('GET', `/organizer/api/events/${event.id}/export.csv`, { user: A })).arrayBuffer()).toString('utf8');
+  assert.match(csv, /Marta;Ruiz;.*Acompañante de Luis Pérez, Amigo\/a de Luis Pérez/);
+
+  const del = await jsonOf(await call('DELETE', `/organizer/api/events/${event.id}/attendees/${luis.id}`, { user: A }));
+  assert.equal(del.body.links.length, 0, 'al quitar a Luis se van sus vínculos');
+});
+
+test('«Borrar mis datos»: el invitado se borra él solo, con sus votos y opiniones', async () => {
+  const { event } = await newEvent();
+  const r1 = await jsonOf(await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: { ...SIGNUP, email: 'borrar@x.com' } }));
+  await call('POST', `/organizer/api/public/i/${r1.body.token}/comments`, { body: { text: 'algo' } });
+  const r = await jsonOf(await call('DELETE', `/organizer/api/public/i/${r1.body.token}`));
+  assert.deepEqual(r.body, { deleted: true });
+  assert.equal((await call('GET', `/organizer/api/public/i/${r1.body.token}`)).status, 404);
+  const b = (await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body;
+  assert.equal(b.attendees.length, 0);
+  assert.equal(b.comments.length, 0);
+});
+
+test('la invitación vieja («dinos si vienes acompañado/a») se actualiza sólo si nadie la tocó', async () => {
+  const { event, templates } = await newEvent();
+  const inv = templates.find(t => t.kind === 'invitacion');
+  odb.db.prepare('UPDATE org_templates SET body = ? WHERE id = ?').run(odb.LEGACY_INVITACION, inv.id);
+  const edited = odb.saveTemplate(event.id, { name: 'Mía', body: odb.LEGACY_INVITACION + '\nPD: editada' });
+  assert.equal(odb.migrateLegacyTemplates() >= 1, true);
+  assert.ok(!odb.getTemplate(event.id, inv.id).body.includes('acompañado/a'));
+  assert.ok(odb.getTemplate(event.id, inv.id).body.includes('{enlace_evento}'));
+  assert.ok(odb.getTemplate(event.id, edited.id).body.includes('acompañado/a'), 'la editada no se toca');
 });
 
 test('votaciones: una opción o varias, cerrada no admite votos, y sólo las del propio evento', async () => {
@@ -170,7 +253,7 @@ test('votaciones: una opción o varias, cerrada no admite votos, y sólo las del
 
   const polls = (await jsonOf(await call('GET', `/organizer/api/public/i/${t}`))).body.polls;
   assert.equal(polls[0].options.length, 2, 'la opción vacía no cuenta');
-  const vote = (poll_id, choices) => call('POST', `/organizer/api/public/i/${t}/vote`, { body: { poll_id, choices } });
+  const vote = (poll_id, choices) => call('POST', `/organizer/api/public/i/${t}/vote`, { body: { poll_id, choices, consent: true } });
   await vote(polls[0].id, [0, 1]);
   let r = (await jsonOf(await vote(polls[1].id, [0, 2, 2, 7]))).body.polls;
   assert.deepEqual(r[0].mine, [0], 'pregunta de una sola respuesta');
@@ -188,7 +271,7 @@ test('opiniones: cada invitado borra sólo las suyas; el organizador, cualquiera
   await addPerson(event.id, { name: 'Uno' });
   const bundle = (await addPerson(event.id, { name: 'Dos' })).body;
   const [t1, t2] = ['Uno', 'Dos'].map(n => bundle.attendees.find(a => a.name === n).token);
-  const c = (await jsonOf(await call('POST', `/organizer/api/public/i/${t1}/comments`, { body: { text: '¡Qué ganas!' } }))).body.comments[0];
+  const c = (await jsonOf(await call('POST', `/organizer/api/public/i/${t1}/comments`, { body: { text: '¡Qué ganas!', consent: true } }))).body.comments[0];
   assert.equal(c.mine, true);
   const seen = (await jsonOf(await call('DELETE', `/organizer/api/public/i/${t2}/comments/${c.id}`))).body.comments;
   assert.equal(seen.length, 1, 'otro invitado no la borra');
@@ -242,7 +325,7 @@ test('exportar CSV: separado por ; con BOM, y sin fórmulas que Excel ejecute', 
   const r = await call('GET', `/organizer/api/events/${event.id}/export.csv`, { user: A });
   const text = await r.text();
   assert.equal(r.status, 200);
-  assert.ok(text.replace(/^\uFEFF/, '').startsWith('Nombre;Grupo;'));
+  assert.ok(text.replace(/^\uFEFF/, '').startsWith('Nombre;Apellidos;Relación;Grupo;'));
   assert.ok(text.includes(`"'=HYPERLINK(""x"")"`));
   assert.ok(text.includes("'+34 600 000 000"));
 });
