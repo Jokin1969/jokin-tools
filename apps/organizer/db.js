@@ -236,6 +236,49 @@ function seedSignupGroups() {
 }
 seedSignupGroups();
 
+// ─── Doodle: buscar fecha entre todos ──────────────────────────────────────────
+// Participan TODAS las personas de la lista (también las que se apunten después);
+// cada una responde desde su enlace personal. Horas de Madrid «ingenuas».
+db.exec(`
+  CREATE TABLE IF NOT EXISTS org_doodles (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id       INTEGER NOT NULL REFERENCES org_events(id) ON DELETE CASCADE,
+    title          TEXT NOT NULL,
+    message        TEXT,
+    block_minutes  INTEGER NOT NULL CHECK(block_minutes IN (30, 60, 1440)),
+    status         TEXT NOT NULL DEFAULT 'abierta' CHECK(status IN ('abierta', 'decidida', 'cerrada')),
+    decided_start  TEXT,
+    decided_end    TEXT,
+    decision_note  TEXT,
+    decided_at     DATETIME,
+    created_at     DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_org_doodles_event ON org_doodles(event_id);
+  CREATE TABLE IF NOT EXISTS org_doodle_options (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    doodle_id INTEGER NOT NULL REFERENCES org_doodles(id) ON DELETE CASCADE,
+    start     TEXT NOT NULL,
+    end       TEXT NOT NULL,
+    UNIQUE (doodle_id, start)
+  );
+  CREATE TABLE IF NOT EXISTS org_doodle_answers (
+    doodle_id   INTEGER NOT NULL REFERENCES org_doodles(id) ON DELETE CASCADE,
+    option_id   INTEGER NOT NULL REFERENCES org_doodle_options(id) ON DELETE CASCADE,
+    attendee_id INTEGER NOT NULL REFERENCES org_attendees(id) ON DELETE CASCADE,
+    value       TEXT NOT NULL CHECK(value IN ('si', 'tal_vez', 'no')),
+    PRIMARY KEY (option_id, attendee_id)
+  );
+  CREATE TABLE IF NOT EXISTS org_doodle_people (
+    doodle_id        INTEGER NOT NULL REFERENCES org_doodles(id) ON DELETE CASCADE,
+    attendee_id      INTEGER NOT NULL REFERENCES org_attendees(id) ON DELETE CASCADE,
+    responded_at     DATETIME,
+    comment          TEXT,
+    reminders        INTEGER NOT NULL DEFAULT 0,
+    last_reminder_at DATETIME,
+    PRIMARY KEY (doodle_id, attendee_id)
+  );
+`);
+
 console.log('[organizer] Tables ready at:', DB_PATH);
 
 const EVENT_TYPES = [
@@ -601,6 +644,14 @@ function saveTemplate(eventId, input) {
     .run(eventId, name, subject, body, s);
   return getTemplate(eventId, r.lastInsertRowid);
 }
+function ensureTemplate(eventId, tpl) {
+  const t = db.prepare('SELECT * FROM org_templates WHERE event_id = ? AND kind = ?').get(eventId, tpl.kind);
+  if (t) return t;
+  const { s } = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM org_templates WHERE event_id = ?').get(eventId);
+  const r = db.prepare('INSERT INTO org_templates (event_id, kind, name, subject, body, sort) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(eventId, tpl.kind, tpl.name, tpl.subject, tpl.body, s);
+  return getTemplate(eventId, r.lastInsertRowid);
+}
 function deleteTemplate(eventId, id) {
   return db.prepare('DELETE FROM org_templates WHERE id = ? AND event_id = ?').run(id, eventId).changes > 0;
 }
@@ -672,13 +723,142 @@ function deleteComment(eventId, id, attendeeId = null) {
     .run(...[id, eventId, ...(attendeeId ? [attendeeId] : [])]).changes > 0;
 }
 
+// ─── Doodle ────────────────────────────────────────────────────────────────────
+const DC = require('./public/doodle-core');
+
+function cleanStarts(starts, size, now) {
+  const list = [...new Set((Array.isArray(starts) ? starts : []).map(String))].sort();
+  if (!list.length) throw httpError(400, 'Marca al menos un bloque.');
+  if (list.length > DC.MAX_BLOCKS) throw httpError(400, `Como mucho ${DC.MAX_BLOCKS} bloques.`);
+  for (const st of list) {
+    if (!DC.isValidStart(st, size)) throw httpError(400, `Bloque no válido: ${st}`);
+    if (now && DC.isPast(st, size, now)) throw httpError(400, 'Hay bloques que ya han pasado: quítalos.');
+  }
+  return list;
+}
+
+function getDoodle(eventId, id) {
+  return db.prepare('SELECT * FROM org_doodles WHERE id = ? AND event_id = ?').get(id, eventId) || null;
+}
+function listDoodles(eventId) {
+  return db.prepare('SELECT * FROM org_doodles WHERE event_id = ? ORDER BY id').all(eventId);
+}
+function doodleOptions(doodleId) {
+  return db.prepare('SELECT id, start, end FROM org_doodle_options WHERE doodle_id = ? ORDER BY start').all(doodleId);
+}
+
+function createDoodle(eventId, input, now = DC.madridNow()) {
+  const title = str(input.title, 150);
+  if (!title) throw httpError(400, 'El Doodle necesita un título.');
+  const size = Number(input.block_minutes);
+  if (!DC.SIZES.includes(size)) throw httpError(400, 'Tamaño de bloque no válido.');
+  const starts = cleanStarts(input.starts, size, now);
+  return db.transaction(() => {
+    const r = db.prepare('INSERT INTO org_doodles (event_id, title, message, block_minutes) VALUES (?, ?, ?, ?)')
+      .run(eventId, title, str(input.message, 2000), size);
+    const ins = db.prepare('INSERT INTO org_doodle_options (doodle_id, start, end) VALUES (?, ?, ?)');
+    starts.forEach(st => ins.run(r.lastInsertRowid, st, DC.blockEnd(st, size)));
+    return getDoodle(eventId, r.lastInsertRowid);
+  })();
+}
+
+// Editar: los bloques que siguen conservan sus respuestas; los quitados las pierden.
+// Cambiar el tamaño rehace todos los bloques (las respuestas ya no casarían).
+function updateDoodle(eventId, id, input, now = DC.madridNow()) {
+  const d = getDoodle(eventId, id);
+  if (!d) throw httpError(404, 'Doodle no encontrado.');
+  const title = input.title === undefined ? d.title : str(input.title, 150);
+  if (!title) throw httpError(400, 'El Doodle necesita un título.');
+  const message = input.message === undefined ? d.message : str(input.message, 2000);
+  const size = input.block_minutes === undefined ? d.block_minutes : Number(input.block_minutes);
+  if (!DC.SIZES.includes(size)) throw httpError(400, 'Tamaño de bloque no válido.');
+  db.transaction(() => {
+    db.prepare('UPDATE org_doodles SET title = ?, message = ?, block_minutes = ? WHERE id = ?').run(title, message, size, id);
+    if (input.starts !== undefined) {
+      const current = doodleOptions(id);
+      // Los bloques que ya pasaron y siguen marcados se respetan (no se pueden volver a marcar).
+      const keepPast = size === d.block_minutes ? current.filter(o => DC.isPast(o.start, size, now)).map(o => o.start) : [];
+      const fresh = (Array.isArray(input.starts) ? input.starts : []).filter(st => !keepPast.includes(st));
+      const starts = [...(fresh.length ? cleanStarts(fresh, size, now) : []), ...keepPast];
+      if (!starts.length) throw httpError(400, 'Marca al menos un bloque.');
+      if (starts.length > DC.MAX_BLOCKS) throw httpError(400, `Como mucho ${DC.MAX_BLOCKS} bloques.`);
+      const want = new Set(starts);
+      const del = db.prepare('DELETE FROM org_doodle_options WHERE id = ?');
+      current.forEach(o => { if (size !== d.block_minutes || !want.has(o.start)) del.run(o.id); });
+      const have = new Set(size === d.block_minutes ? current.map(o => o.start) : []);
+      const ins = db.prepare('INSERT INTO org_doodle_options (doodle_id, start, end) VALUES (?, ?, ?)');
+      starts.forEach(st => { if (!have.has(st)) ins.run(id, st, DC.blockEnd(st, size)); });
+    }
+  })();
+  return getDoodle(eventId, id);
+}
+
+function deleteDoodle(eventId, id) {
+  return db.prepare('DELETE FROM org_doodles WHERE id = ? AND event_id = ?').run(id, eventId).changes > 0;
+}
+
+function setDoodleStatus(eventId, id, status) {
+  if (!['abierta', 'cerrada'].includes(status)) throw httpError(400, 'Estado no válido.');
+  return db.prepare('UPDATE org_doodles SET status = ? WHERE id = ? AND event_id = ?').run(status, id, eventId).changes > 0;
+}
+
+// Todo lo que hace falta para contar: participantes, respuestas y quién respondió.
+function doodleState(d) {
+  const options = doodleOptions(d.id);
+  const people = db.prepare('SELECT id FROM org_attendees WHERE event_id = ? ORDER BY id').all(d.event_id).map(r => r.id);
+  const answers = {};
+  for (const r of db.prepare('SELECT attendee_id, option_id, value FROM org_doodle_answers WHERE doodle_id = ?').all(d.id)) {
+    (answers[r.attendee_id] = answers[r.attendee_id] || {})[r.option_id] = r.value;
+  }
+  const status = new Map(db.prepare('SELECT * FROM org_doodle_people WHERE doodle_id = ?').all(d.id).map(r => [r.attendee_id, r]));
+  const responded = people.filter(id => status.get(id) && status.get(id).responded_at);
+  const counts = DC.countAnswers(options, people, answers, responded);
+  const ranked = DC.rank(counts);
+  return { doodle: d, options, people, answers, status, responded, counts, ranked, best: DC.bestIds(ranked) };
+}
+
+function saveAvailability(attendee, doodleId, input) {
+  const d = getDoodle(attendee.event_id, doodleId);
+  if (!d) throw httpError(404, 'Doodle no encontrado.');
+  if (d.status !== 'abierta') throw httpError(409, d.status === 'decidida' ? 'Ya se ha decidido la fecha.' : 'Este Doodle está cerrado.');
+  const valid = new Set(doodleOptions(d.id).map(o => o.id));
+  const answers = (input && input.answers && typeof input.answers === 'object') ? input.answers : {};
+  db.transaction(() => {
+    db.prepare('DELETE FROM org_doodle_answers WHERE doodle_id = ? AND attendee_id = ?').run(d.id, attendee.id);
+    const ins = db.prepare('INSERT INTO org_doodle_answers (doodle_id, option_id, attendee_id, value) VALUES (?, ?, ?, ?)');
+    for (const [k, v] of Object.entries(answers)) {
+      if (valid.has(Number(k)) && DC.VALUES.includes(v)) ins.run(d.id, Number(k), attendee.id, v);
+    }
+    db.prepare(`INSERT INTO org_doodle_people (doodle_id, attendee_id, responded_at, comment) VALUES (?, ?, CURRENT_TIMESTAMP, ?)
+      ON CONFLICT(doodle_id, attendee_id) DO UPDATE SET responded_at = CURRENT_TIMESTAMP, comment = excluded.comment`)
+      .run(d.id, attendee.id, str(input && input.comment, 1000));
+  })();
+}
+
+// La hora del aviso sale del reloj de Node, no del CURRENT_TIMESTAMP de SQLite: el límite
+// de «una vez por hora» se compara con Date.now(), y medir con dos relojes distintos falla
+// en cuanto no coinciden (el test del calendario los separa 400 días a propósito).
+function markDoodleReminder(doodleId, attendeeId, now = new Date()) {
+  const at = now.toISOString().slice(0, 19).replace('T', ' ');
+  db.prepare(`INSERT INTO org_doodle_people (doodle_id, attendee_id, reminders, last_reminder_at) VALUES (?, ?, 1, ?)
+    ON CONFLICT(doodle_id, attendee_id) DO UPDATE SET reminders = reminders + 1, last_reminder_at = excluded.last_reminder_at`).run(doodleId, attendeeId, at);
+}
+
+function decideDoodle(eventId, id, { start, end, note }) {
+  db.prepare(`UPDATE org_doodles SET status = 'decidida', decided_start = ?, decided_end = ?, decision_note = ?, decided_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND event_id = ?`).run(start, end, str(note, 2000), id, eventId);
+  return getDoodle(eventId, id);
+}
+
 module.exports = {
   db, EVENT_TYPES, RSVP, GIFT, httpError,
   createEvent, getEvent, getEventById, getEventByPublicToken, listEvents, updateEvent, setEventPhoto, deleteEvent,
   addAttendee, getAttendee, getAttendeeByToken, findAttendeeByEmail, listAttendees, updateAttendee, deleteAttendee,
   respond, listGroups, stats, guestList, markContacted, listMessages, splitName,
   CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates, migrateGiftOff, seedSignupGroups, FIRST_EVENT_GROUPS, signupGroups,
-  listTemplates, getTemplate, saveTemplate, deleteTemplate,
+  listTemplates, getTemplate, saveTemplate, deleteTemplate, ensureTemplate,
   createPoll, listPolls, vote, setPollClosed, deletePoll,
   addComment, listComments, deleteComment,
+  getDoodle, listDoodles, doodleOptions, createDoodle, updateDoodle, deleteDoodle, setDoodleStatus,
+  doodleState, saveAvailability, markDoodleReminder, decideDoodle,
 };

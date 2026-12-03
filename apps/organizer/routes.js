@@ -13,6 +13,7 @@ const media = require('./media');
 const { requireApp } = require('../auth/middleware');
 const { rateLimit } = require('../auth/rate-limit');
 const authStore = require('../auth/store');
+const DC = require('./public/doodle-core');
 
 const router = express.Router();
 const PUB = path.join(__dirname, 'public');
@@ -61,6 +62,7 @@ function publicEvent(ev, baseUrl) {
     place_name: ev.place_name, place_address: ev.place_address,
     maps_url: msg.mapsUrl(ev), maps_embed: msg.mapsEmbedUrl(ev),
     calendar_url: msg.googleCalendarUrl(ev, link),
+    outlook_url: msg.outlookCalendarUrl(ev, link),
     ics_url: msg.eventSpan(ev) ? `/organizer/e/${ev.public_token}/calendario.ics` : null,
     rsvp_deadline_text: msg.longDate(ev.rsvp_deadline),
     surprise_text: msg.surpriseText(ev) || null,
@@ -190,6 +192,7 @@ router.get('/api/public/e/:token', (req, res) => {
     mode: 'event',
     event: publicEvent(ev, mailer.getBaseUrl(req)),
     groups: db.listGroups(ev.id).map(g => g.name),
+    doodle_open: db.listDoodles(ev.id).some(d => d.status === 'abierta'),
     ...guestSummary(ev),
   });
 });
@@ -253,6 +256,32 @@ function needsConsent(ctx, body, res) {
   return true;
 }
 
+// Lo que un invitado ve de cada Doodle: bloques, NÚMEROS y lo suyo. Nunca nombres.
+function guestDoodles(a, ev) {
+  const now = DC.madridNow();
+  return db.listDoodles(ev.id).filter(d => d.status !== 'cerrada').map(d => {
+    const st = db.doodleState(d);
+    const keep = c => d.status !== 'abierta' || !DC.isPast(c.start, d.block_minutes, now);
+    const mine = st.status.get(a.id) || {};
+    return {
+      id: d.id, title: d.title, message: d.message, block_minutes: d.block_minutes, status: d.status,
+      options: st.options.filter(keep),
+      counts: st.counts.filter(keep).map(c => ({ id: c.id, si: c.si, tal_vez: c.tal_vez, no: c.no, sin: c.sin, pueden: c.pueden })),
+      mine: st.answers[a.id] || {}, responded: !!mine.responded_at, responded_at: mine.responded_at || null, comment: mine.comment || '',
+      participants: st.people.length, responded_count: st.responded.length,
+      decided: d.status === 'decidida' ? decidedInfo(d) : null,
+    };
+  });
+}
+
+function decidedInfo(d) {
+  const day = DC.dayOf(d.decided_start);
+  return {
+    start: d.decided_start, end: d.decided_end, note: d.decision_note,
+    date_text: msg.longDate(day), time_text: d.block_minutes === 1440 ? '' : `de ${DC.hm(d.decided_start)} a ${DC.hm(d.decided_end)}`,
+  };
+}
+
 function guestPayload(req, a, ev) {
   return {
     mode: 'invite',
@@ -264,6 +293,7 @@ function guestPayload(req, a, ev) {
       guest_message: a.guest_message, responded: !!a.responded_at, consented: !!a.consent_at,
     },
     polls: db.listPolls(ev.id, a.id),
+    doodles: guestDoodles(a, ev),
     comments: db.listComments(ev.id).map(c => ({ id: c.id, name: c.name, group: c.group_name, text: c.text, created_at: c.created_at, mine: c.attendee_id === a.id })),
     ...guestSummary(ev),
   };
@@ -298,6 +328,15 @@ router.post('/api/public/i/:token/vote', guestLimiter, json, (req, res) => {
     const ctx = guestCtx(req, res);
     if (!ctx || needsConsent(ctx, req.body, res)) return;
     db.vote(ctx.a, Number((req.body || {}).poll_id), (req.body || {}).choices);
+    res.json(guestPayload(req, ctx.a, ctx.ev));
+  } catch (e) { fail(res, e); }
+});
+
+router.post('/api/public/i/:token/doodles/:did', guestLimiter, json, (req, res) => {
+  try {
+    const ctx = guestCtx(req, res);
+    if (!ctx || needsConsent(ctx, req.body, res)) return;
+    db.saveAvailability(ctx.a, Number(req.params.did), req.body || {});
     res.json(guestPayload(req, ctx.a, ctx.ev));
   } catch (e) { fail(res, e); }
 });
@@ -353,6 +392,14 @@ function eventBundle(req, ev) {
     })),
     templates: db.listTemplates(ev.id),
     links: db.listLinks(ev.id),
+    doodles: db.listDoodles(ev.id).map(d => {
+      const st = db.doodleState(d);
+      return {
+        id: d.id, title: d.title, message: d.message, block_minutes: d.block_minutes, status: d.status,
+        decided: d.status === 'decidida' ? decidedInfo(d) : null,
+        starts: st.options.map(o => o.start), options: st.options.length, participants: st.people.length, responded: st.responded.length,
+      };
+    }),
     polls: db.listPolls(ev.id),
     comments: db.listComments(ev.id),
     messages: db.listMessages(ev.id, 60),
@@ -499,6 +546,230 @@ router.delete('/api/events/:id/links/:lid', (req, res) => {
   if (!ev) return;
   db.deleteLink(ev.id, Number(req.params.lid));
   res.json(eventBundle(req, ev));
+});
+
+// ─── Doodle (organizador) ──────────────────────────────────────────────────────
+function ownDoodle(req, res, ev) {
+  const d = db.getDoodle(ev.id, Number(req.params.did));
+  if (!d) res.status(404).json({ error: 'Doodle no encontrado.' });
+  return d;
+}
+
+// Resultados con nombres, sólo para el organizador.
+function doodleDetail(req, ev, d) {
+  const st = db.doodleState(d);
+  const people = new Map(db.listAttendees(ev.id).map(a => [a.id, a]));
+  const baseUrl = mailer.getBaseUrl(req);
+  const tpl = db.ensureTemplate(ev.id, msg.DOODLE_TEMPLATE);
+  const opts = { baseUrl, organizer: organizerName(req.user.id) };
+  const valueOf = (pid, oid) => (st.responded.includes(pid) ? ((st.answers[pid] || {})[oid] || 'no') : 'sin');
+  return {
+    doodle: { ...d, decided: d.status === 'decidida' ? decidedInfo(d) : null },
+    options: st.options,
+    ranked: st.ranked.map(c => {
+      const who = { si: [], tal_vez: [], no: [], sin: [] };
+      for (const pid of st.people) who[valueOf(pid, c.id)].push(people.get(pid).name);
+      return { ...c, best: st.best.includes(c.id), chosen: d.decided_start === c.start, who };
+    }),
+    people: st.people.map(pid => {
+      const a = people.get(pid), s0 = st.status.get(pid) || {};
+      const vars = msg.templateVars(ev, a, opts);
+      const text = `⏰ Todavía no tenemos tu disponibilidad.\n\n${msg.render(tpl.body, vars)}`;
+      return {
+        id: pid, name: a.name, has_email: msg.isEmail(a.email), personal_url: `${baseUrl}/organizer/i/${a.token}`,
+        responded_at: s0.responded_at || null, comment: s0.comment || null,
+        reminders: s0.reminders || 0, last_reminder_at: s0.last_reminder_at || null,
+        wa_reminder_url: msg.whatsappUrl(a.phone, text),
+        values: Object.fromEntries(st.options.map(o => [o.id, valueOf(pid, o.id)])),
+      };
+    }),
+  };
+}
+
+router.post('/api/events/:id/doodles', json, (req, res) => {
+  try {
+    const ev = ownEvent(req, res);
+    if (!ev) return;
+    const d = db.createDoodle(ev.id, req.body || {});
+    db.ensureTemplate(ev.id, msg.DOODLE_TEMPLATE);
+    res.status(201).json({ doodle_id: d.id, bundle: eventBundle(req, ev) });
+  } catch (e) { fail(res, e); }
+});
+
+router.get('/api/events/:id/doodles/:did', (req, res) => {
+  const ev = ownEvent(req, res);
+  if (!ev) return;
+  const d = ownDoodle(req, res, ev);
+  if (d) res.json(doodleDetail(req, ev, d));
+});
+
+router.put('/api/events/:id/doodles/:did', json, (req, res) => {
+  try {
+    const ev = ownEvent(req, res);
+    if (!ev) return;
+    const d = ownDoodle(req, res, ev);
+    if (!d) return;
+    const b = req.body || {};
+    if (b.status) db.setDoodleStatus(ev.id, d.id, b.status);
+    else {
+      if (d.status !== 'abierta') return res.status(409).json({ error: 'Sólo se cambian los bloques con el Doodle abierto.' });
+      db.updateDoodle(ev.id, d.id, b);
+    }
+    res.json({ detail: doodleDetail(req, ev, db.getDoodle(ev.id, d.id)), bundle: eventBundle(req, ev) });
+  } catch (e) { fail(res, e); }
+});
+
+router.delete('/api/events/:id/doodles/:did', (req, res) => {
+  const ev = ownEvent(req, res);
+  if (!ev) return;
+  db.deleteDoodle(ev.id, Number(req.params.did));
+  res.json(eventBundle(req, ev));
+});
+
+// Recordatorios por email a quien falta: nunca a quien ya respondió y, a cada persona,
+// como mucho uno por hora.
+router.post('/api/events/:id/doodles/:did/remind', json, async (req, res) => {
+  try {
+    const ev = ownEvent(req, res);
+    if (!ev) return;
+    const d = ownDoodle(req, res, ev);
+    if (!d) return;
+    if (!mailer.smtpConfigured()) return res.status(503).json({ error: 'El envío de emails no está configurado en el servidor (SMTP).' });
+    const st = db.doodleState(d);
+    const ids = new Set((Array.isArray((req.body || {}).attendee_ids) ? req.body.attendee_ids : st.people).map(Number));
+    const tpl = db.ensureTemplate(ev.id, msg.DOODLE_TEMPLATE);
+    const baseUrl = mailer.getBaseUrl(req);
+    const owner = authStore.getUserById(req.user.id);
+    const opts = { baseUrl, organizer: organizerName(req.user.id) };
+    const results = [];
+    for (const a of db.listAttendees(ev.id).filter(x => ids.has(x.id))) {
+      const s0 = st.status.get(a.id) || {};
+      const skip = st.responded.includes(a.id) ? 'ya ha respondido'
+        : !msg.isEmail(a.email) ? 'sin email'
+          : s0.last_reminder_at && Date.now() - new Date(String(s0.last_reminder_at).replace(' ', 'T') + 'Z').getTime() < 3600000 ? 'se le ha escrito hace menos de una hora' : null;
+      if (skip) { results.push({ id: a.id, name: a.name, ok: false, skipped: skip }); continue; }
+      const vars = msg.templateVars(ev, a, opts);
+      try {
+        await mailer.sendEventEmail({
+          event: ev, to: a.email, subject: `Recordatorio: ${msg.render(tpl.subject, vars)}`,
+          text: `⏰ Todavía no tenemos tu disponibilidad.\n\n${msg.render(tpl.body, vars)}`,
+          personalLink: vars.enlace, attachIcs: false, replyTo: owner && owner.email, fromName: opts.organizer || undefined,
+        });
+        db.markDoodleReminder(d.id, a.id);
+        db.markContacted(ev.id, a.id, 'email', 'Recordatorio del Doodle');
+        results.push({ id: a.id, name: a.name, ok: true });
+      } catch (e) {
+        db.markContacted(ev.id, a.id, 'email', 'Recordatorio del Doodle', 'error', e.message);
+        results.push({ id: a.id, name: a.name, ok: false, error: e.message });
+      }
+    }
+    res.json({ sent: results.filter(r => r.ok).length, results, detail: doodleDetail(req, ev, d) });
+  } catch (e) { fail(res, e); }
+});
+
+// Un recordatorio por WhatsApp lo abre el organizador: aquí sólo se cuenta.
+router.post('/api/events/:id/doodles/:did/remind-mark', json, (req, res) => {
+  const ev = ownEvent(req, res);
+  if (!ev) return;
+  const d = ownDoodle(req, res, ev);
+  if (!d) return;
+  const a = db.getAttendee(ev.id, Number((req.body || {}).attendee_id));
+  if (!a) return res.status(404).json({ error: 'Asistente no encontrado.' });
+  db.markDoodleReminder(d.id, a.id);
+  db.markContacted(ev.id, a.id, 'whatsapp', 'Recordatorio del Doodle', 'opened');
+  res.json(doodleDetail(req, ev, d));
+});
+
+const DECISION_SUBJECT = '🎉 {evento}: ¡ya tenemos fecha!';
+const DECISION_BODY = `¡Hola {nombre}!
+
+{sorpresa}
+
+Ya tenemos fecha para {evento}:
+
+📅 {fecha}
+🕗 {hora}
+📍 {lugar}
+
+{nota}
+
+Añádelo a tu calendario: {calendario}
+
+Tu enlace, con toda la información: {enlace}
+
+¡Nos vemos!
+{organizador}`;
+
+// LO QUE SE DECIDE, sin escribir nada: de aquí salen la vista previa y el envío, así
+// que no pueden decir cosas distintas.
+function whatIsDecided(ev, d, body) {
+  const options = db.doodleOptions(d.id);
+  const first = options.find(o => o.id === Number(body.option_id));
+  if (!first) throw db.httpError(400, 'Elige uno de los bloques del Doodle.');
+  let last = first;
+  if (body.until_option_id && Number(body.until_option_id) !== first.id) {
+    last = DC.consecutive(options, first.id).find(o => o.id === Number(body.until_option_id));
+    if (!last) throw db.httpError(400, 'El final tiene que ser un bloque seguido del primero, el mismo día.');
+  }
+  const day = DC.dayOf(first.start);
+  const toTime = s => (DC.dayOf(s) !== day ? '00:00' : s.slice(11, 16));
+  const timed = d.block_minutes !== 1440;
+  const patch = timed ? { event_date: day, start_time: first.start.slice(11, 16), end_time: toTime(last.end) } : { event_date: day };
+  const decidedEvent = { ...ev, ...patch };
+  return {
+    start: first.start, end: last.end, note: String(body.note || '').trim() || null,
+    setEventDate: body.set_event_date !== false, patch, decidedEvent,
+    render(attendee, opts) {
+      const vars = msg.templateVars(decidedEvent, attendee, opts);
+      vars.nota = String(body.note || '').trim();
+      return { subject: msg.render(DECISION_SUBJECT, vars), text: msg.render(DECISION_BODY, vars), vars };
+    },
+  };
+}
+
+router.post('/api/events/:id/doodles/:did/decide', json, async (req, res) => {
+  try {
+    const ev = ownEvent(req, res);
+    if (!ev) return;
+    const d = ownDoodle(req, res, ev);
+    if (!d) return;
+    const b = req.body || {};
+    const dec = whatIsDecided(ev, d, b);
+    const opts = { baseUrl: mailer.getBaseUrl(req), organizer: organizerName(req.user.id) };
+    const st = db.doodleState(d);
+    const recipients = db.listAttendees(ev.id).filter(a => st.people.includes(a.id) && msg.isEmail(a.email));
+
+    if (b.preview) {
+      const sample = recipients[0] || { name: 'María', first_name: 'María', token: 'enlace-de-ejemplo' };
+      return res.json({ ...dec.render(sample, opts), vars: undefined, recipients: recipients.length, sample: sample.name });
+    }
+
+    db.decideDoodle(ev.id, d.id, { start: dec.start, end: dec.end, note: dec.note });
+    let current = ev;
+    if (dec.setEventDate) current = db.updateEvent(ev.id, req.user.id, dec.patch);
+    const results = [];
+    if (b.send) {
+      if (!mailer.smtpConfigured()) return res.status(503).json({ error: 'Decisión guardada, pero el envío de emails no está configurado (SMTP).' });
+      const owner = authStore.getUserById(req.user.id);
+      for (const a of recipients) {
+        const m = dec.render(a, opts);
+        try {
+          await mailer.sendEventEmail({
+            event: { ...current, ...dec.patch }, to: a.email, subject: m.subject, text: m.text,
+            personalLink: m.vars.enlace, eventLink: m.vars.enlace_evento, attachIcs: true,
+            replyTo: owner && owner.email, fromName: opts.organizer || undefined,
+          });
+          db.markContacted(ev.id, a.id, 'email', 'Decisión del Doodle');
+          results.push({ id: a.id, name: a.name, ok: true });
+        } catch (e) {
+          db.markContacted(ev.id, a.id, 'email', 'Decisión del Doodle', 'error', e.message);
+          results.push({ id: a.id, name: a.name, ok: false, error: e.message });
+        }
+      }
+    }
+    res.json({ sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results,
+      detail: doodleDetail(req, current, db.getDoodle(ev.id, d.id)), bundle: eventBundle(req, current) });
+  } catch (e) { fail(res, e); }
 });
 
 router.get('/api/events/:id/export.csv', (req, res) => {

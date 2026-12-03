@@ -246,7 +246,7 @@ function openNewBirthday(type) {
 }
 
 // ─── Vista de un evento ────────────────────────────────────────────────────────
-const TABS = [['resumen', 'Resumen'], ['invitados', 'Invitados'], ['mensajes', 'Mensajes'], ['votaciones', 'Votaciones'], ['opiniones', 'Opiniones'], ['detalles', 'Detalles']];
+const TABS = [['resumen', 'Resumen'], ['invitados', 'Invitados'], ['fechas', 'Fechas'], ['mensajes', 'Mensajes'], ['votaciones', 'Votaciones'], ['opiniones', 'Opiniones'], ['detalles', 'Detalles']];
 
 function shareText(b) {
   const p = b.preview;
@@ -257,7 +257,7 @@ function shareText(b) {
 
 function renderEvent() {
   const b = S.bundle, ev = b.event, p = b.preview, s = b.stats;
-  const counts = { invitados: s.invited, votaciones: b.polls.length, opiniones: b.comments.length };
+  const counts = { invitados: s.invited, fechas: (b.doodles || []).filter(d => d.status === 'abierta').length, votaciones: b.polls.length, opiniones: b.comments.length };
   app.innerHTML = `
     <a class="back" href="#/">← Todos los eventos</a>
     <div class="ev-head">
@@ -282,7 +282,7 @@ function renderEvent() {
     <section id="tab"></section>`;
   $('#copy-public').addEventListener('click', () => copyText(ev.public_url, 'Enlace para apuntarse copiado'));
   $('#head-photo').addEventListener('change', e => uploadPhoto(e.target.files[0]));
-  ({ resumen: tabSummary, invitados: tabPeople, mensajes: tabMessages, votaciones: tabPolls, opiniones: tabComments, detalles: tabDetails }[S.tab] || tabSummary)($('#tab'));
+  ({ resumen: tabSummary, invitados: tabPeople, fechas: tabDates, mensajes: tabMessages, votaciones: tabPolls, opiniones: tabComments, detalles: tabDetails }[S.tab] || tabSummary)($('#tab'));
 }
 
 async function uploadPhoto(file) {

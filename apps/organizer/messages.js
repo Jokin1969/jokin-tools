@@ -167,6 +167,41 @@ function eventSpan(ev) {
   };
 }
 
+// Hora de Madrid «ingenua» ('YYYY-MM-DDTHH:MM') → instante UTC en ISO.
+function madridOffsetMinutes(utcMs) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs)).map(x => [x.type, x.value]));
+  return (Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute) - utcMs) / 60000;
+}
+function madridToUtcIso(local) {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(local) || /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})()$/.exec(local);
+  if (!m) return '';
+  const naive = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]);
+  const utc = naive - madridOffsetMinutes(naive - madridOffsetMinutes(naive) * 60000) * 60000;
+  return new Date(utc).toISOString().replace('.000Z', 'Z');
+}
+
+// Outlook (web) abre un evento nuevo ya relleno.
+function outlookCalendarUrl(ev, link) {
+  const span = eventSpan(ev);
+  if (!span) return '';
+  const q = new URLSearchParams({ path: '/calendar/action/compose', rru: 'addevent', subject: ev.title || 'Evento' });
+  if (span.allDay) {
+    q.set('startdt', `${span.start.slice(0, 4)}-${span.start.slice(4, 6)}-${span.start.slice(6, 8)}`);
+    q.set('enddt', `${span.end.slice(0, 4)}-${span.end.slice(4, 6)}-${span.end.slice(6, 8)}`);
+    q.set('allday', 'true');
+  } else {
+    q.set('startdt', madridToUtcIso(span.start));
+    q.set('enddt', madridToUtcIso(span.end));
+  }
+  const body = [ev.summary, link].filter(Boolean).join('\n\n');
+  if (body) q.set('body', body);
+  const loc = placeText(ev);
+  if (loc) q.set('location', loc);
+  return `https://outlook.office.com/calendar/0/deeplink/compose?${q.toString()}`;
+}
+
 function googleCalendarUrl(ev, link) {
   const span = eventSpan(ev);
   if (!span) return '';
@@ -388,7 +423,25 @@ Un abrazo,
   },
 ];
 
+// La plantilla del Doodle: se crea en el evento la primera vez que se monta uno.
+const DOODLE_TEMPLATE = {
+  kind: 'doodle', name: 'Doodle: ¿qué día te viene bien?',
+  subject: '📅 ¿Qué día te viene mejor? {evento}',
+  body: `¡Hola {nombre}!
+
+{sorpresa}
+
+Estamos buscando el mejor día para {evento}. ¿Cuándo puedes tú?
+
+Entra en tu enlace y toca cada opción: una vez, puedo; dos, tal vez; tres, no puedo. Después, «Guardar mi disponibilidad»:
+{enlace}
+
+¡Gracias!
+{organizador}`,
+};
+
 module.exports = {
+  DOODLE_TEMPLATE, outlookCalendarUrl, madridToUtcIso,
   TZ, VARIABLES, DEFAULT_TEMPLATES,
   longDate, timeRange, validTime, placeText, mapsUrl, mapsEmbedUrl, isHttpUrl, money,
   normalizePhone, whatsappUrl, whatsappShareUrl, isEmail, mailtoUrl, firstName,

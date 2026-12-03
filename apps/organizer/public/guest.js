@@ -76,9 +76,11 @@ function render() {
     <main class="g-body">
       ${ev.surprise_text ? `<div class="card g-surprise" role="note">${esc(ev.surprise_text)}</div>` : ''}
       ${MODE === 'invite' ? inviteHtml() : ''}
+      ${MODE === 'invite' ? (D.doodles || []).map(doodleHtml).join('') : ''}
       ${factsHtml()}
       ${ev.date_note_text ? `<div class="card g-datenote" role="note">${esc(ev.date_note_text)}</div>` : ''}
       ${ev.details ? `<div class="card"><p class="g-section-title">En qué consiste</p><div style="white-space:pre-wrap">${esc(ev.details)}</div></div>` : ''}
+      ${MODE === 'event' && D.doodle_open ? '<div class="card g-datenote">📅 Estamos buscando la mejor fecha entre todos: al apuntarte podrás marcar qué días te vienen bien.</div>' : ''}
       ${MODE === 'event' ? signupHtml() : ''}
       ${MODE === 'invite' ? pollsHtml() + commentsHtml() : ''}
       ${guestsHtml()}
@@ -106,7 +108,8 @@ function factsHtml() {
   ${ev.maps_url || ev.calendar_url ? `<div class="g-actions">
     ${ev.maps_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.maps_url)}" target="_blank" rel="noopener">🗺️ Cómo llegar</a>` : ''}
     ${ev.calendar_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.calendar_url)}" target="_blank" rel="noopener">📆 Google Calendar</a>` : ''}
-    ${ev.ics_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.ics_url)}">📥 Calendario (Apple, Outlook)</a>` : ''}
+    ${ev.outlook_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.outlook_url)}" target="_blank" rel="noopener">📆 Outlook</a>` : ''}
+    ${ev.ics_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.ics_url)}">📥 Añadir a mi calendario (.ics)</a>` : ''}
   </div>` : ''}</div>`;
 }
 
@@ -246,11 +249,134 @@ function guestsHtml() {
   </div>`;
 }
 
+// ─── Doodle: ¿cuándo puedes? ───────────────────────────────────────────────────
+// Tocar NO guarda (hay filtros de correo que abren enlaces, y quien toca por error tiene
+// que poder irse sin haber dicho nada): se guarda con el botón de la barra fija.
+const DCg = window.DoodleCore;
+const DS = new Map();                 // id → { current, dirty, justSaved }
+const GD_UI = { si: ['✓', 'Puedo', 'si'], tal_vez: ['?', 'Tal vez', 'tv'], no: ['✗', 'No puedo', 'no'] };
+
+function doodleState(dd) {
+  let st = DS.get(dd.id);
+  if (!st || (!st.dirty && st.base !== dd.mine)) {
+    st = { current: { ...dd.mine }, dirty: false, justSaved: st ? st.justSaved : false, base: dd.mine };
+    DS.set(dd.id, st);
+  }
+  return st;
+}
+
+function doodleHtml(dd) {
+  if (dd.decided) {
+    const ev = D.event;
+    return `<div class="card g-doodle-done"><p class="g-section-title">📅 ${esc(dd.title)}</p>
+      <div class="gd-done"><div class="gd-done-k">🎉 Ya tenemos fecha</div>
+        <div class="gd-done-d">${esc(dd.decided.date_text)}</div>${dd.decided.time_text ? `<div class="gd-done-t">${esc(dd.decided.time_text)}</div>` : ''}
+        ${dd.decided.note ? `<p style="margin:8px 0 0;white-space:pre-wrap">${esc(dd.decided.note)}</p>` : ''}</div>
+      ${ev.calendar_url ? `<div class="g-actions">
+        ${ev.ics_url ? `<a class="btn btn-primary btn-sm" href="${esc(ev.ics_url)}">📥 Añadir a mi calendario</a>` : ''}
+        <a class="btn btn-ghost btn-sm" href="${esc(ev.calendar_url)}" target="_blank" rel="noopener">Google Calendar</a>
+        ${ev.outlook_url ? `<a class="btn btn-ghost btn-sm" href="${esc(ev.outlook_url)}" target="_blank" rel="noopener">Outlook</a>` : ''}</div>` : ''}
+    </div>`;
+  }
+  if (!dd.options.length) return '';
+  const st = doodleState(dd);
+  const counting = dd.responded || st.dirty;
+  const live = new Map(DCg.liveCounts(dd.counts, { responded: dd.responded, saved: dd.mine, current: st.current, counting }).map(c => [c.id, c]));
+  const answered = dd.responded_count + (counting && !dd.responded ? 1 : 0);
+  const byDay = new Map();
+  for (const o of DCg.sortOptions(dd.options)) {
+    const day = DCg.dayOf(o.start);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(o);
+  }
+  const allDay = dd.block_minutes === 1440;
+  const n = v => `<b class="${v[1]}${v[0] ? '' : ' zero'}">${v[2]}${v[0]}</b>`;
+  const row = (o, label) => {
+    const v = st.current[o.id], ui = GD_UI[v], c = live.get(o.id) || { si: 0, tal_vez: 0, no: 0 };
+    return `<div class="gd-row"><button type="button" class="gd-b ${ui ? ui[2] : 'none'}" data-gd="${dd.id}:${o.id}" aria-label="${esc(label)}: ${ui ? ui[1] : 'sin marcar'}">
+        <span class="gd-ico">${ui ? ui[0] : ''}</span><span class="gd-t">${esc(label)}</span><span class="gd-w">${ui ? ui[1] : 'Sin marcar'}</span></button>
+      <span class="gd-c" title="Puedo · Tal vez · No puedo">${n([c.si, 'si', '✓'])}${n([c.tal_vez, 'tv', '?'])}${n([c.no, 'no', '✗'])}</span></div>`;
+  };
+  const days = allDay
+    ? [...byDay].map(([day, os]) => row(os[0], DCg.dayLabel(day))).join('')
+    : [...byDay].map(([day, os]) => {
+      const full = os.every(o => st.current[o.id] === 'si');
+      return `<div class="gd-day"><div class="gd-day-h"><strong>${esc(DCg.dayLabel(day))}</strong>
+          ${os.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-gd-day="${dd.id}:${day}" ${full ? 'disabled' : ''}>${full ? 'Todo el día marcado' : 'Puedo todo el día'}</button>` : ''}</div>
+        ${os.map(o => row(o, DCg.timeLabel(o, dd.block_minutes))).join('')}</div>`;
+    }).join('');
+  const can = Object.values(st.current).filter(v => v === 'si' || v === 'tal_vez').length;
+  const status = st.dirty ? `${can ? `Puedes en ${plural(can, 'opción', 'opciones')}` : 'No marcas ninguna'} · <strong>sin guardar todavía</strong>`
+    : st.justSaved ? 'Guardado. Puedes cambiarlo cuando quieras hasta que se decida.'
+      : dd.responded ? `Respondiste el ${esc(when(dd.responded_at))}.` : 'Todavía no has respondido.';
+  return `<div class="card g-doodle" id="gd-${dd.id}">
+    <p class="g-section-title">📅 ${esc(dd.title)}</p>
+    ${dd.message ? `<p style="margin-top:0;white-space:pre-wrap">${esc(dd.message)}</p>` : ''}
+    <div class="gd-head"><strong>¿Cuándo puedes?</strong><span class="hint">Han respondido ${answered} de ${dd.participants}</span></div>
+    <p class="hint" style="margin-top:4px">Toca cada opción: una vez, <strong>puedo</strong>; dos, <strong>tal vez</strong>; tres, <strong>no puedo</strong>. Lo que dejes sin marcar cuenta como «no puedo». A la derecha, cuántas personas han marcado cada cosa (nunca quién).${allDay ? '' : ' Las horas son de Madrid.'}</p>
+    <div class="gd-list">${days}</div>
+    <div class="field" style="margin-top:12px"><label for="gd-c-${dd.id}">¿Algo que deba saber quien organiza? (opcional)</label>
+      <textarea id="gd-c-${dd.id}" rows="2" maxlength="1000">${esc(st.comment ?? dd.comment ?? '')}</textarea></div>
+    ${D.me.consented ? '' : `<label class="check consent"><input type="checkbox" id="gd-consent-${dd.id}"${form.consent ? ' checked' : ''}> <span>Acepto que ${organizerText()} use mis datos sólo para organizar este evento (más información arriba, en «Información sobre protección de datos»).</span></label>`}
+    <div class="g-sticky gd-bar"><div class="gd-status">${status}</div>
+      <button class="btn btn-primary btn-lg" type="button" data-gd-save="${dd.id}">${can ? 'Guardar mi disponibilidad' : 'Guardar: no puedo ninguna'}</button></div>
+  </div>`;
+}
+
+function redrawDoodle(id) {
+  const dd = (D.doodles || []).find(x => x.id === id);
+  const card = document.getElementById(`gd-${id}`);
+  if (!dd || !card) return;
+  const ta = card.querySelector('textarea'); if (ta) DS.get(id).comment = ta.value;
+  card.outerHTML = doodleHtml(dd);
+  wireDoodle(id);
+}
+
+function wireDoodle(id) {
+  const card = document.getElementById(`gd-${id}`);
+  if (!card) return;
+  const st = DS.get(id);
+  const ta = card.querySelector('textarea');
+  if (ta) ta.addEventListener('input', () => { st.comment = ta.value; });
+  const cons = card.querySelector(`#gd-consent-${id}`);
+  if (cons) cons.addEventListener('change', () => { form.consent = cons.checked; });
+  card.querySelectorAll('[data-gd]').forEach(b => b.addEventListener('click', () => {
+    const oid = Number(b.dataset.gd.split(':')[1]);
+    const next = DCg.nextValue(st.current[oid]);
+    if (next) st.current[oid] = next; else delete st.current[oid];
+    st.dirty = true; st.justSaved = false;
+    redrawDoodle(id);
+  }));
+  card.querySelectorAll('[data-gd-day]').forEach(b => b.addEventListener('click', () => {
+    const day = b.dataset.gdDay.split(':')[1];
+    const dd = D.doodles.find(x => x.id === id);
+    dd.options.filter(o => DCg.dayOf(o.start) === day).forEach(o => { st.current[o.id] = 'si'; });
+    st.dirty = true; st.justSaved = false;
+    redrawDoodle(id);
+  }));
+  const save = card.querySelector('[data-gd-save]');
+  if (save) save.addEventListener('click', async () => {
+    readForm();
+    if (!D.me.consented && !form.consent) return toast('Para guardar, acepta el uso de tus datos para este evento', true);
+    save.disabled = true; save.textContent = 'Guardando…';
+    try {
+      const r = await api(`/doodles/${id}`, { answers: st.current, comment: st.comment ?? (ta ? ta.value : ''), ...(D.me.consented ? {} : { consent: true }) });
+      DS.set(id, { current: {}, dirty: false, justSaved: true, base: null });
+      D = { ...D, ...r };
+      keepScroll(render);
+      toast('¡Disponibilidad guardada! 🙌');
+    } catch (e) { toast(e.message, true); save.disabled = false; save.textContent = 'Guardar mi disponibilidad'; }
+  });
+}
+
 // ─── Interacción ───────────────────────────────────────────────────────────────
 function readForm() {
   const msg = $('#g-msg'); if (msg) form.guest_message = msg.value;
   const amt = $('#g-amount'); if (amt) form.gift_amount = amt.value;
-  const c = $('#g-consent') || $('#s-consent'); if (c) form.consent = c.checked;
+  // Puede haber varias casillas de aceptación (la de la respuesta y la de cada Doodle):
+  // basta con una marcada, y repintar las deja todas igual.
+  const cs = $$('#g-consent, #s-consent, [id^="gd-consent-"]');
+  if (cs.length) form.consent = cs.some(c => c.checked);
 }
 function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
 function rerender() { readForm(); keepScroll(render); }
@@ -258,6 +384,7 @@ function rerender() { readForm(); keepScroll(render); }
 function wire() {
   $$('[data-rsvp]').forEach(b => b.addEventListener('click', () => { readForm(); form.rsvp = b.dataset.rsvp; keepScroll(render); }));
   $$('[data-gift]').forEach(b => b.addEventListener('click', () => { readForm(); form.gift = b.dataset.gift; keepScroll(render); }));
+  (D.doodles || []).forEach(dd => { if (!dd.decided) wireDoodle(dd.id); });
   const share = $('#g-share');
   if (share) share.addEventListener('click', () => copyText(D.event.public_url, 'Enlace para apuntarse copiado'));
 
