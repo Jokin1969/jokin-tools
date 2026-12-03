@@ -175,6 +175,37 @@ function migrateLegacyTemplates() {
 }
 migrateLegacyTemplates();
 
+// Evento sorpresa: la persona homenajeada no sabe nada.
+addColumn('org_events', 'is_surprise', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('org_events', 'surprise_note', 'TEXT');
+
+// Migraciones de una sola vez (lo que el organizador cambie después no se vuelve a pisar).
+db.exec('CREATE TABLE IF NOT EXISTS org_meta (key TEXT PRIMARY KEY, value TEXT)');
+function onceOnly(key, fn) {
+  if (db.prepare('SELECT 1 FROM org_meta WHERE key = ?').get(key)) return 0;
+  return db.transaction(() => {
+    const n = fn();
+    db.prepare('INSERT INTO org_meta (key, value) VALUES (?, CURRENT_TIMESTAMP)').run(key);
+    return n;
+  })();
+}
+
+// Las plantillas de antes no llevaban {sorpresa}: se mete tras el saludo. Si el evento
+// no es sorpresa la línea no sale, así que no cambia nada de lo que se envía.
+function migrateSurpriseTemplates() {
+  return onceOnly('tpl_sorpresa_v1', () => {
+    const rows = db.prepare(`SELECT id, body FROM org_templates
+      WHERE kind IN ('invitacion','regalo','info','recordatorio') AND body NOT LIKE '%{sorpresa}%'`).all();
+    const upd = db.prepare('UPDATE org_templates SET body = ? WHERE id = ?');
+    for (const r of rows) {
+      const i = r.body.indexOf('\n');
+      upd.run(i < 0 ? `${r.body}\n\n{sorpresa}` : `${r.body.slice(0, i)}\n\n{sorpresa}${r.body.slice(i)}`, r.id);
+    }
+    return rows.length;
+  });
+}
+migrateSurpriseTemplates();
+
 console.log('[organizer] Tables ready at:', DB_PATH);
 
 const EVENT_TYPES = [
@@ -236,6 +267,7 @@ const EVENT_FIELDS = {
   rsvp_deadline: date,
   gift_enabled: flag, gift_description: v => str(v, 600), gift_suggested_amount: amount,
   allow_signup: flag, show_guest_list: flag, notify_owner: flag,
+  is_surprise: flag, surprise_note: v => str(v, 600),
 };
 
 function cleanEventFields(input) {
@@ -597,7 +629,7 @@ module.exports = {
   createEvent, getEvent, getEventById, getEventByPublicToken, listEvents, updateEvent, setEventPhoto, deleteEvent,
   addAttendee, getAttendee, getAttendeeByToken, findAttendeeByEmail, listAttendees, updateAttendee, deleteAttendee,
   respond, listGroups, stats, guestList, markContacted, listMessages, splitName,
-  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION,
+  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates,
   listTemplates, getTemplate, saveTemplate, deleteTemplate,
   createPoll, listPolls, vote, setPollClosed, deletePoll,
   addComment, listComments, deleteComment,

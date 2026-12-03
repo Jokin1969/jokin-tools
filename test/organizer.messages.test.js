@@ -86,3 +86,14 @@ test('las plantillas por defecto sólo usan variables que existen', () => {
     for (const [, k] of `${t.subject}\n${t.body}`.matchAll(/\{([a-z_]+)\}/g)) assert.ok(known.has(k), `${t.kind}: {${k}}`);
   }
 });
+
+test('aviso de sorpresa: por defecto con el nombre de pila, propio si lo hay, y nada si no es sorpresa', () => {
+  assert.equal(m.surpriseText({ honoree_name: 'Ana García' }), '');
+  assert.match(m.surpriseText({ is_surprise: 1, honoree_name: 'Ana García' }), /^🤫 ¡Es una sorpresa! Ana no sabe nada\./);
+  assert.equal(m.surpriseText({ is_surprise: 1, honoree_name: 'Ana', surprise_note: '  Chitón.  ' }), 'Chitón.');
+  const t = m.DEFAULT_TEMPLATES.find(x => x.kind === 'invitacion');
+  const plain = m.render(t.body, m.templateVars({ title: 'X', honoree_name: 'Ana' }, { name: 'Luis' }));
+  assert.ok(plain.startsWith('¡Hola Luis!\n\nEstamos organizando'), 'sin sorpresa, ni rastro ni hueco');
+  const secret = m.render(t.body, m.templateVars({ title: 'X', honoree_name: 'Ana', is_surprise: 1 }, { name: 'Luis' }));
+  assert.ok(secret.startsWith('¡Hola Luis!\n\n🤫 ¡Es una sorpresa! Ana no sabe nada.'));
+});

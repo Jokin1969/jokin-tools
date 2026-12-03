@@ -63,6 +63,7 @@ function publicEvent(ev, baseUrl) {
     calendar_url: msg.googleCalendarUrl(ev, link),
     ics_url: msg.eventSpan(ev) ? `/organizer/e/${ev.public_token}/calendario.ics` : null,
     rsvp_deadline_text: msg.longDate(ev.rsvp_deadline),
+    surprise_text: msg.surpriseText(ev) || null,
     gift_enabled: !!ev.gift_enabled, gift_description: ev.gift_description,
     gift_suggested_amount: ev.gift_suggested_amount, gift_suggested_text: msg.money(ev.gift_suggested_amount),
     allow_signup: !!ev.allow_signup, show_guest_list: !!ev.show_guest_list,
@@ -84,7 +85,7 @@ function notifyOwner(ev, subject, text) {
   if (!ev.notify_owner || !mailer.smtpConfigured()) return;
   const owner = authStore.getUserById(ev.user_id);
   if (!owner || !owner.email) return;
-  mailer.sendEventEmail({ event: ev, to: owner.email, subject, text, attachIcs: false })
+  mailer.sendEventEmail({ event: ev, to: owner.email, subject, text, attachIcs: false, forOwner: true })
     .catch(e => console.error('[organizer] aviso al organizador fallido:', e.message));
 }
 
@@ -100,7 +101,8 @@ function describeResponse(a) {
 async function emailPersonalLink(ev, attendee, baseUrl) {
   if (!attendee.email || !mailer.smtpConfigured()) return false;
   const personal = `${baseUrl}/organizer/i/${attendee.token}`;
-  const text = `¡Hola ${msg.firstName(attendee.name)}!\n\nEste es tu enlace personal para ${ev.title}. Desde ahí puedes confirmar si vienes, cambiar tu respuesta, participar en el regalo y votar:\n\n${personal}\n\nGuárdalo: es sólo tuyo.`;
+  const surprise = msg.surpriseText(ev);
+  const text = `¡Hola ${attendee.first_name || msg.firstName(attendee.name)}!\n\n${surprise ? surprise + '\n\n' : ''}Este es tu enlace personal para ${ev.title}. Desde ahí puedes confirmar si vienes, cambiar tu respuesta, participar en el regalo y votar:\n\n${personal}\n\nGuárdalo: es sólo tuyo.`;
   try {
     await mailer.sendEventEmail({ event: ev, to: attendee.email, subject: `Tu invitación: ${ev.title}`, text, personalLink: personal, eventLink: `${baseUrl}/organizer/e/${ev.public_token}` });
     db.markContacted(ev.id, attendee.id, 'email', 'Enlace personal');
@@ -285,6 +287,7 @@ function eventBundle(req, ev) {
   return {
     event: { ...ev, photo_url: ev.honoree_photo ? `/organizer/photo/${ev.public_token}` : null, public_url: `${baseUrl}/organizer/e/${ev.public_token}` },
     preview: publicEvent(ev, baseUrl),
+    surprise_default: msg.surpriseText({ ...ev, is_surprise: 1, surprise_note: null }),
     stats: db.stats(ev.id),
     groups: db.listGroups(ev.id),
     attendees: db.listAttendees(ev.id).map(a => ({

@@ -3,7 +3,7 @@
 // plantilla se convierte en un HTML sencillo con la foto, un botón al enlace
 // personal y, si el evento tiene fecha, la invitación de calendario (.ics).
 const nodemailer = require('nodemailer');
-const { buildIcs } = require('./messages');
+const { buildIcs, surpriseText } = require('./messages');
 const { photoPath } = require('./media');
 
 let transport = null;
@@ -46,7 +46,7 @@ function textToHtml(text) {
   }).join('');
 }
 
-function buildHtml({ event, text, personalLink, hasPhoto }) {
+function buildHtml({ event, text, personalLink, hasPhoto, surprise }) {
   const photo = hasPhoto
     ? `<img src="cid:organizer-photo" alt="" width="96" height="96" style="width:96px;height:96px;border-radius:50%;object-fit:cover;border:3px solid #fff;display:block;margin:0 auto 12px;">`
     : '';
@@ -60,6 +60,7 @@ function buildHtml({ event, text, personalLink, hasPhoto }) {
         ${photo}
         <div style="font-size:22px;font-weight:800;line-height:1.25;">${esc(event.title)}</div>
       </td></tr>
+      ${surprise ? `<tr><td style="padding:14px 30px;background:#FEF3C7;border-bottom:1px solid #FDE68A;color:#78350F;font-size:14px;line-height:1.5;font-weight:600;">${esc(surprise)}</td></tr>` : ''}
       <tr><td style="padding:28px 30px 18px;color:#1C1917;font-size:15px;line-height:1.6;">
         ${textToHtml(text)}
         ${button}
@@ -69,7 +70,7 @@ function buildHtml({ event, text, personalLink, hasPhoto }) {
   </td></tr></table></body></html>`;
 }
 
-async function sendEventEmail({ event, to, subject, text, personalLink, eventLink, attachIcs = true, replyTo, fromName }) {
+async function sendEventEmail({ event, to, subject, text, personalLink, eventLink, attachIcs = true, replyTo, fromName, forOwner = false }) {
   const t = getTransport();
   const photo = photoPath(event.honoree_photo);
   const attachments = [];
@@ -86,7 +87,8 @@ async function sendEventEmail({ event, to, subject, text, personalLink, eventLin
     replyTo: replyTo || undefined,
     subject,
     text,
-    html: buildHtml({ event, text, personalLink, hasPhoto: !!photo }),
+    // La franja de sorpresa va aunque la plantilla no lleve {sorpresa}; al organizador no.
+    html: buildHtml({ event, text, personalLink, hasPhoto: !!photo, surprise: forOwner ? '' : surpriseText(event) }),
     attachments,
   });
 }

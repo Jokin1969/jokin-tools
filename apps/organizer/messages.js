@@ -95,6 +95,16 @@ function mailtoUrl(email, subject, body) {
 
 function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
 
+// El aviso de sorpresa: el texto propio del organizador o, si no puso ninguno, este.
+// Vacío si el evento no es sorpresa (y entonces la línea {sorpresa} no sale).
+function surpriseText(ev) {
+  if (!ev || !ev.is_surprise) return '';
+  const custom = String(ev.surprise_note || '').trim();
+  if (custom) return custom;
+  const who = firstName(ev.honoree_name) || 'La persona homenajeada';
+  return `🤫 ¡Es una sorpresa! ${who} no sabe nada. Por favor, no le digas ni le insinúes nada, y cuidado con lo que pones en redes, grupos o calendarios compartidos donde pueda verlo.`;
+}
+
 // ─── Horario del evento ────────────────────────────────────────────────────────
 // Devuelve inicio y fin como "YYYYMMDDTHHMMSS" (hora local de Madrid) o, sin hora,
 // como día completo "YYYYMMDD". Si el fin es anterior al inicio, acaba al día siguiente.
@@ -199,6 +209,7 @@ const VARIABLES = [
   ['relacion', 'Su relación con la persona homenajeada'],
   ['homenajeado', 'De quién es el evento'],
   ['evento', 'Título del evento'],
+  ['sorpresa', 'Aviso de que es una sorpresa (sólo si lo es)'],
   ['resumen', 'Descripción breve'],
   ['detalles', 'En qué consiste el evento'],
   ['fecha', 'Fecha en letra'],
@@ -224,6 +235,7 @@ function templateVars(ev, attendee, { baseUrl = '', organizer = '' } = {}) {
     relacion: attendee ? String(attendee.relationship || '').trim() : '',
     homenajeado: ev.honoree_name || '',
     evento: ev.title || '',
+    sorpresa: surpriseText(ev),
     resumen: ev.summary || '',
     detalles: ev.details || '',
     fecha: longDate(ev.event_date),
@@ -261,6 +273,8 @@ const DEFAULT_TEMPLATES = [
     subject: '🎉 {evento}',
     body: `¡Hola {nombre}!
 
+{sorpresa}
+
 Estamos organizando una celebración: {evento}.
 {resumen}
 
@@ -284,6 +298,8 @@ Confirma antes del {fecha_limite}.
     subject: '🎁 Regalo para {homenajeado}',
     body: `Hola {nombre}:
 
+{sorpresa}
+
 Estamos preparando un regalo para {homenajeado}: {regalo}.
 La aportación sugerida es de {importe} por persona.
 
@@ -297,6 +313,8 @@ La aportación sugerida es de {importe} por persona.
     kind: 'info', name: 'Información del evento',
     subject: '📍 Todo lo que necesitas saber: {evento}',
     body: `Hola {nombre}:
+
+{sorpresa}
 
 Te recordamos los detalles de {evento}:
 
@@ -318,6 +336,8 @@ Tus datos y tu confirmación: {enlace}
     kind: 'recordatorio', name: 'Recordatorio (sin confirmar)',
     subject: '⏰ ¿Vienes a {evento}?',
     body: `Hola {nombre}:
+
+{sorpresa}
 
 Aún no sabemos si podrás venir a {evento} ({fecha}).
 Confírmanos lo antes posible, aunque sea para decir que no:
@@ -342,5 +362,5 @@ module.exports = {
   TZ, VARIABLES, DEFAULT_TEMPLATES,
   longDate, timeRange, validTime, placeText, mapsUrl, mapsEmbedUrl, isHttpUrl, money,
   normalizePhone, whatsappUrl, whatsappShareUrl, isEmail, mailtoUrl, firstName,
-  eventSpan, googleCalendarUrl, buildIcs, icsFold, templateVars, render,
+  eventSpan, googleCalendarUrl, buildIcs, icsFold, templateVars, render, surpriseText,
 };

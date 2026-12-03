@@ -73,6 +73,7 @@ function render() {
       ${ev.summary ? `<p>${esc(ev.summary)}</p>` : ''}
     </header>
     <main class="g-body">
+      ${ev.surprise_text ? `<div class="card g-surprise" role="note">${esc(ev.surprise_text)}</div>` : ''}
       ${MODE === 'invite' ? inviteHtml() : ''}
       ${factsHtml()}
       ${ev.details ? `<div class="card"><p class="g-section-title">En qué consiste</p><div style="white-space:pre-wrap">${esc(ev.details)}</div></div>` : ''}

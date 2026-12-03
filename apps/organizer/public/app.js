@@ -202,6 +202,7 @@ function openNewBirthday(type) {
           <input type="file" id="n-photo" accept="image/*,.heic,.heif" hidden><div class="hint">Opcional. Sale en la invitación y en los emails.</div></span>
         </div>
       </div>
+      <label class="check"><input type="checkbox" id="n-surprise"> <span>🤫 <strong>Es una sorpresa</strong>: no sabe nada. Se avisará a todo el mundo de que no le digan nada.</span></label>
       <div class="field"><label for="n-summary">Descripción breve</label><textarea id="n-summary" rows="2" maxlength="600" placeholder="Opcional"></textarea>
         <div class="hint">Por ejemplo: «Celebramos por sorpresa los 40 de Ana con una cena y fiesta».</div></div>
     </form>`,
@@ -226,6 +227,7 @@ function openNewBirthday(type) {
           const b = await api('POST', '/events', {
             type, honoree_name: name.value, honoree_age: age.value || null,
             event_date: $('#n-date', el).value || null, summary: summary.value || null,
+            is_surprise: $('#n-surprise', el).checked,
           });
           let bundle = b;
           if (photoFile) {
@@ -248,7 +250,7 @@ const TABS = [['resumen', 'Resumen'], ['invitados', 'Invitados'], ['mensajes', '
 
 function shareText(b) {
   const p = b.preview;
-  return [`🎉 ${p.title}`, p.summary, p.date_text && `📅 ${p.date_text}${p.time_text ? ', ' + p.time_text : ''}`,
+  return [`🎉 ${p.title}`, p.surprise_text, p.summary, p.date_text && `📅 ${p.date_text}${p.time_text ? ', ' + p.time_text : ''}`,
     (p.place_name || p.place_address) && `📍 ${[p.place_name, p.place_address].filter(Boolean).join(', ')}`,
     '', `Toda la información y para apuntarte: ${p.public_url}`].filter(x => x !== null && x !== undefined && x !== false).join('\n');
 }
@@ -266,6 +268,7 @@ function renderEvent() {
         <div class="ev-head-meta">
           <span>📅 ${esc(p.date_text || 'Sin fecha')}${p.time_text ? ' · ' + esc(p.time_text) : ''}</span>
           ${p.place_name || p.place_address ? `<span>📍 ${esc(p.place_name || p.place_address)}</span>` : ''}
+          ${ev.is_surprise ? '<span class="chip surprise-chip" title="La persona homenajeada no sabe nada">🤫 Sorpresa</span>' : ''}
         </div>
       </div>
       <div class="ev-head-actions">
@@ -876,7 +879,7 @@ function tabComments(el) {
 
 // ─── Detalles ──────────────────────────────────────────────────────────────────
 function tabDetails(el) {
-  const ev = S.bundle.event, p = S.bundle.preview;
+  const b = S.bundle, ev = b.event, p = b.preview;
   const v = k => esc(ev[k] == null ? '' : ev[k]);
   const ck = k => (ev[k] ? 'checked' : '');
   el.innerHTML = `<form id="f-ev">
@@ -892,6 +895,11 @@ function tabDetails(el) {
             <span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" type="button" id="d-photo-btn">Cambiar foto</button>${ev.photo_url ? '<button class="btn btn-ghost btn-sm" type="button" id="d-photo-del">Quitar</button>' : ''}<input type="file" id="d-photo" accept="image/*,.heic,.heif" hidden></span></div></div>
           <div class="field"><label for="d-sum">Descripción breve</label><textarea id="d-sum" rows="2" maxlength="600">${v('summary')}</textarea></div>
           <div class="field"><label for="d-det">En qué consiste</label><textarea id="d-det" rows="7" maxlength="5000" placeholder="Plan, menú, si es sorpresa (¡no se lo digáis!), qué llevar, dress code, cómo aparcar…">${v('details')}</textarea></div>
+        </div>
+        <div class="card"><h2>🤫 Sorpresa</h2>
+          <label class="check"><input type="checkbox" id="d-surprise" ${ck('is_surprise')}> <span>Es una sorpresa: ${esc(ev.honoree_name || 'la persona homenajeada')} no sabe nada</span></label>
+          <div class="field"><label for="d-snote">Aviso para los invitados</label><textarea id="d-snote" rows="3" maxlength="600" placeholder="${esc(b.surprise_default)}">${v('surprise_note')}</textarea>
+            <span class="hint">Déjalo vacío para usar el de ejemplo. Sale arriba en la página del evento, en una franja en los emails y donde pongas <code>{sorpresa}</code> en las plantillas.</span></div>
         </div>
         <div class="card"><h2>Cuándo</h2>
           <div class="row">
@@ -946,6 +954,7 @@ function tabDetails(el) {
       place_name: val('#d-pn'), place_address: val('#d-pa'), maps_url: val('#d-mu'),
       gift_enabled: $('#d-gift', el).checked, gift_description: val('#d-gd'), gift_suggested_amount: val('#d-ga'),
       allow_signup: $('#d-sign', el).checked,
+      is_surprise: $('#d-surprise', el).checked, surprise_note: val('#d-snote'),
       show_guest_list: $('#d-list', el).checked, notify_owner: $('#d-notify', el).checked,
     }, 'Cambios guardados ✓');
   });

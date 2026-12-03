@@ -364,3 +364,47 @@ test('las páginas cargan los scripts y estilos que referencian (lo que pide el 
     for (const ref of refs) assert.equal((await call('GET', ref, { user })).status, 200, `${p} → ${ref}`);
   }
 });
+
+test('evento sorpresa: aviso en la página, en el WhatsApp, en el email al invitado y NO en el aviso al organizador', async () => {
+  const b = await newEvent({ is_surprise: true });
+  const { event, templates } = b;
+  assert.ok(b.surprise_default.includes('Ana no sabe nada'));
+  const pub = (await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body;
+  assert.match(pub.event.surprise_text, /Ana no sabe nada/);
+
+  const inv = templates.find(t => t.kind === 'invitacion');
+  const added = (await addPerson(event.id, { name: 'Luis Pérez', phone: '600112233', email: 'luis.s@x.com' })).body.attendees[0];
+  const r = (await jsonOf(await call('POST', `/organizer/api/events/${event.id}/render`, { user: A, body: { template_id: inv.id } }))).body;
+  assert.match(decodeURIComponent(r.attendees[0].whatsapp_url), /Ana no sabe nada/);
+  assert.match(r.group.body, /Ana no sabe nada/);
+
+  sent.length = 0;
+  const gracias = templates.find(t => t.kind === 'gracias');
+  await call('POST', `/organizer/api/events/${event.id}/send-email`, { user: A, body: { template_id: gracias.id, attendee_ids: [added.id] } });
+  assert.match(sent[0].html, /Ana no sabe nada/, 'la franja va aunque la plantilla no lleve {sorpresa}');
+
+  sent.length = 0;
+  await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: { ...SIGNUP, email: 'sorpresa@x.com' } });
+  await new Promise(res => setTimeout(res, 50));
+  const toGuest = sent.find(x => x.to === 'sorpresa@x.com');
+  const toOwner = sent.find(x => x.to === 'ana.org@test.com');
+  assert.match(toGuest.text, /Ana no sabe nada/);
+  assert.ok(!/no sabe nada/.test(toOwner.html), 'al organizador no hace falta avisarle');
+
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { surprise_note: 'Ni una palabra a Ana.' } });
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body.event.surprise_text, 'Ni una palabra a Ana.');
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { is_surprise: false } });
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body.event.surprise_text, null);
+});
+
+test('{sorpresa} se añade a las plantillas de antes UNA vez: si se quita, no vuelve', async () => {
+  const { event, templates } = await newEvent();
+  const reg = templates.find(t => t.kind === 'regalo');
+  odb.db.prepare('UPDATE org_templates SET body = ? WHERE id = ?').run('Hola {nombre}:\n\nAntes no avisaba.', reg.id);
+  odb.db.prepare("DELETE FROM org_meta WHERE key = 'tpl_sorpresa_v1'").run();
+  assert.ok(odb.migrateSurpriseTemplates() >= 1);
+  assert.equal(odb.getTemplate(event.id, reg.id).body, 'Hola {nombre}:\n\n{sorpresa}\n\nAntes no avisaba.');
+  odb.db.prepare('UPDATE org_templates SET body = ? WHERE id = ?').run('Sin aviso, a propósito.', reg.id);
+  assert.equal(odb.migrateSurpriseTemplates(), 0);
+  assert.equal(odb.getTemplate(event.id, reg.id).body, 'Sin aviso, a propósito.');
+});

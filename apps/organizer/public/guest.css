@@ -45,3 +45,4 @@
 .privacy dt { font-weight: 700; color: var(--ink); }
 .privacy dd { margin: 0; }
 @media (max-width: 480px) { .privacy dl { grid-template-columns: 1fr; } .privacy dd { margin-bottom: 6px; } }
+.g-surprise { background: #FEF3C7; border-color: #FCD34D; color: #78350F; font-weight: 600; font-size: 15.5px; line-height: 1.5; }
