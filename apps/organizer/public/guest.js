@@ -46,6 +46,7 @@ function when(ts) {
 }
 function organizerText() { return D.event.organizer ? esc(D.event.organizer) : 'la persona que organiza este evento'; }
 function honoree() { return esc(D.event.honoree_name || 'quien celebra'); }
+function honoreeFirst() { return esc(String(D.event.honoree_name || '').trim().split(/\s+/)[0] || 'quien celebra'); }
 
 async function load() {
   try {
@@ -165,7 +166,7 @@ function myDataHtml() {
   const me = D.me;
   const row = (k, v) => `<div class="g-fact"><span class="i" style="font-size:15px">${k}</span><div>${esc(v || '—')}</div></div>`;
   return `<div class="card"><p class="g-section-title">🔒 Tus datos</p>
-    <div class="g-facts">${row('👤', me.name)}${row('📱', me.phone)}${row('✉️', me.email)}${row('🤝', me.relationship)}</div>
+    <div class="g-facts">${row('👤', me.name)}${row('📱', me.phone)}${row('✉️', me.email)}${row('🤝', me.relationship)}${me.group_name ? row('👥', me.group_name) : ''}</div>
     <p class="hint">Para corregir algo, responde a cualquier email del evento o díselo a quien organiza.</p>
     ${me.consented ? privacyHtml() : ''}
     <button class="btn btn-danger btn-sm" type="button" id="g-forget" style="margin-top:10px">Borrar mis datos</button></div>`;
@@ -188,10 +189,26 @@ function signupHtml() {
     ${f('s-phone', 'Móvil', 'tel', 'maxlength="40" autocomplete="tel" inputmode="tel" placeholder="600 11 22 33"')}
     ${f('s-email', 'Email', 'email', 'maxlength="200" autocomplete="email" inputmode="email"')}
     <div class="field"><label for="s-rel">Relación con ${honoree()}</label><input type="text" id="s-rel" required maxlength="120" value="${esc(typed['s-rel'] || '')}" placeholder="Hermana, amigo de la carrera, compañera de trabajo…"></div>
+    ${groupsHtml()}
     ${consentHtml('s-consent')}
     <div class="g-sticky"><button class="btn btn-primary btn-lg" type="submit" id="s-go">Apuntarme</button></div>
     <div id="s-out"></div>
   </form>`;
+}
+
+// Grupo: obligatorio si el organizador ha puesto lista; «Otro…» siempre al final y con
+// texto libre. Quien viene en pareja se pone en el grupo de quien conoce a la persona.
+function groupsHtml() {
+  const groups = D.event.signup_groups || [];
+  if (!groups.length) return '';
+  const pick = typed['s-group'] || '';
+  const radio = (value, label) => `<label class="g-radio${pick === value ? ' on' : ''}"><input type="radio" name="s-group" value="${esc(value)}"${pick === value ? ' checked' : ''}><span>${esc(label)}</span></label>`;
+  return `<fieldset class="field g-groups" id="s-groups">
+    <legend class="label">¿En qué grupo encajas mejor?</legend>
+    <p class="hint" style="margin:0 0 8px">Si vienes con tu pareja, elegid los dos el mismo grupo: el que mejor encaje con quien de vosotros conoce a ${honoreeFirst()}.</p>
+    <div class="g-radios">${groups.map(g => radio(g, g)).join('')}${radio('__other', 'Otro…')}</div>
+    <input type="text" id="s-group-other" maxlength="60" placeholder="Escribe tu grupo" value="${esc(typed['s-group-other'] || '')}"${pick === '__other' ? '' : ' hidden'} style="margin-top:8px">
+  </fieldset>`;
 }
 
 function pollsHtml() {
@@ -246,10 +263,17 @@ function wire() {
 
   const signup = $('#g-signup');
   if (signup) {
-    for (const id of ['s-first', 's-last', 's-phone', 's-email', 's-rel']) {
+    for (const id of ['s-first', 's-last', 's-phone', 's-email', 's-rel', 's-group-other']) {
       const el = $('#' + id);
-      el.addEventListener('input', () => { typed[id] = el.value; });
+      if (el) el.addEventListener('input', () => { typed[id] = el.value; });
     }
+    $$('input[name="s-group"]').forEach(r => r.addEventListener('change', () => {
+      typed['s-group'] = r.value;
+      $$('.g-radio').forEach(l => l.classList.toggle('on', l.contains(r)));
+      const other = $('#s-group-other');
+      other.hidden = r.value !== '__other';
+      if (!other.hidden) other.focus();
+    }));
     signup.addEventListener('submit', submitSignup);
   }
   const save = $('#g-save');
@@ -312,11 +336,18 @@ async function submitSignup(e) {
   const missing = [['s-first', 'tu nombre'], ['s-last', 'tus apellidos'], ['s-phone', 'tu móvil'], ['s-email', 'tu email'], ['s-rel', `tu relación con ${D.event.honoree_name || 'quien celebra'}`]]
     .filter(([id]) => !v(id));
   if (missing.length) { $('#' + missing[0][0]).focus(); return toast(`Falta ${missing[0][1]}`, true); }
+  let group = '';
+  if ((D.event.signup_groups || []).length) {
+    const pick = typed['s-group'] || '';
+    group = pick === '__other' ? v('s-group-other') : pick;
+    if (!pick) { $('#s-groups').scrollIntoView({ block: 'center', behavior: 'smooth' }); return toast('Elige en qué grupo encajas mejor', true); }
+    if (!group) { $('#s-group-other').focus(); return toast('Escribe tu grupo en «Otro»', true); }
+  }
   if (!form.consent) { $('#s-consent').focus(); return toast('Para apuntarte, acepta el uso de tus datos para este evento', true); }
   const btn = $('#s-go'); btn.disabled = true; btn.textContent = 'Apuntando…';
   try {
     const r = await api('/signup', {
-      first_name: v('s-first'), last_name: v('s-last'), phone: v('s-phone'), email: v('s-email'), relationship: v('s-rel'), consent: true,
+      first_name: v('s-first'), last_name: v('s-last'), phone: v('s-phone'), email: v('s-email'), relationship: v('s-rel'), group_name: group, consent: true,
     });
     if (r.status === 'created') { location.href = `/organizer/i/${r.token}?nuevo=1`; return; }
     $('#s-out').innerHTML = `<div class="notice ${r.emailed ? 'ok' : 'err'}" style="margin-top:12px">${r.emailed

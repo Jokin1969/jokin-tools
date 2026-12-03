@@ -219,6 +219,23 @@ function migrateGiftOff() {
 }
 migrateGiftOff();
 
+// Grupos entre los que elige quien se apunta (obligatorio si hay lista; «Otro» con
+// texto libre va siempre al final y no se guarda aquí).
+addColumn('org_events', 'signup_groups', 'TEXT');
+
+// La lista del primer evento de verdad (el cumpleaños para el que nació la app): se
+// pone UNA vez en los eventos que ya existían. Los nuevos empiezan sin lista y se
+// edita en Detalles → Página pública.
+const FIRST_EVENT_GROUPS = [
+  'Laboratorio actual', 'Amigx de Mondragón', 'Familia', 'Amigo durante la estancia en Barcelona',
+  'Antiguo Prionlab', '(ex)Compis de piso', 'Compañerxs de Deusto', 'Otros colegas del trabajo', "FPI Bilbao '16",
+];
+function seedSignupGroups() {
+  return onceOnly('signup_groups_seed_v1', () => db.prepare('UPDATE org_events SET signup_groups = ? WHERE signup_groups IS NULL')
+    .run(JSON.stringify(FIRST_EVENT_GROUPS)).changes);
+}
+seedSignupGroups();
+
 console.log('[organizer] Tables ready at:', DB_PATH);
 
 const EVENT_TYPES = [
@@ -282,7 +299,22 @@ const EVENT_FIELDS = {
   allow_signup: flag, show_guest_list: flag, notify_owner: flag,
   is_surprise: flag, surprise_note: v => str(v, 600),
   honoree_birthday: date, date_note_enabled: flag, date_note: v => str(v, 600),
+  signup_groups: groupList,
 };
+
+// Una opción por línea (o un array): sin vacías ni repetidas, «Otro» lo pone la página.
+function groupList(v) {
+  if (v === undefined) return undefined;
+  const raw = Array.isArray(v) ? v : String(v || '').split(/\r?\n/);
+  const seen = new Set();
+  const list = raw.map(x => String(x || '').trim().slice(0, 60))
+    .filter(x => x && !/^otros?(…|\.\.\.)?$/i.test(x) && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()))
+    .slice(0, 20);
+  return list.length ? JSON.stringify(list) : null;
+}
+function signupGroups(ev) {
+  try { const l = JSON.parse((ev && ev.signup_groups) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
 
 function cleanEventFields(input) {
   const out = {};
@@ -645,7 +677,7 @@ module.exports = {
   createEvent, getEvent, getEventById, getEventByPublicToken, listEvents, updateEvent, setEventPhoto, deleteEvent,
   addAttendee, getAttendee, getAttendeeByToken, findAttendeeByEmail, listAttendees, updateAttendee, deleteAttendee,
   respond, listGroups, stats, guestList, markContacted, listMessages, splitName,
-  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates, migrateGiftOff,
+  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates, migrateGiftOff, seedSignupGroups, FIRST_EVENT_GROUPS, signupGroups,
   listTemplates, getTemplate, saveTemplate, deleteTemplate,
   createPoll, listPolls, vote, setPollClosed, deletePoll,
   addComment, listComments, deleteComment,

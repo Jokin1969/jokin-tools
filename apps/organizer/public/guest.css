@@ -47,3 +47,10 @@
 @media (max-width: 480px) { .privacy dl { grid-template-columns: 1fr; } .privacy dd { margin-bottom: 6px; } }
 .g-surprise { background: #FEF3C7; border-color: #FCD34D; color: #78350F; font-weight: 600; font-size: 15.5px; line-height: 1.5; }
 .g-datenote { background: #EFF6FF; border-color: #BFDBFE; color: #1E3A8A; font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
+
+.g-groups { border: none; padding: 0; margin: 0 0 14px; min-width: 0; }
+.g-groups legend { padding: 0; margin-bottom: 4px; }
+.g-radios { display: grid; gap: 6px; }
+.g-radio { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1.5px solid var(--line-2); border-radius: 12px; background: #fff; cursor: pointer; font-size: 15px; line-height: 1.3; }
+.g-radio input { width: 18px; height: 18px; accent-color: var(--brand); flex-shrink: 0; margin: 0; }
+.g-radio.on { border-color: var(--brand); background: var(--brand-soft); font-weight: 600; }

@@ -945,6 +945,9 @@ function tabDetails(el) {
         </div>
         <div class="card"><h2>Página pública</h2>
           <label class="check"><input type="checkbox" id="d-sign" ${ck('allow_signup')}> Cualquiera con el enlace puede apuntarse</label>
+          <div class="field"><label for="d-groups">Grupos para elegir al apuntarse</label>
+            <textarea id="d-groups" rows="6" maxlength="1500" placeholder="Una opción por línea. Por ejemplo:&#10;Familia&#10;Amigos del pueblo&#10;Compañeros de trabajo">${esc((ev.signup_groups_list || []).join('\n'))}</textarea>
+            <span class="hint">Una por línea. Al apuntarse hay que elegir una (obligatorio), y «Otro…» sale siempre al final para escribir libremente. Vacío: no se pregunta.</span></div>
           <label class="check"><input type="checkbox" id="d-list" ${ck('show_guest_list')}> Los invitados ven quién viene (sólo nombre y apellidos)</label>
           <label class="check"><input type="checkbox" id="d-notify" ${ck('notify_owner')}> Avisarme por email cuando alguien responda</label>
         </div>
@@ -984,7 +987,7 @@ function tabDetails(el) {
       event_date: val('#d-date') || null, start_time: val('#d-st') || null, end_time: val('#d-et') || null, rsvp_deadline: val('#d-dl') || null,
       place_name: val('#d-pn'), place_address: val('#d-pa'), maps_url: val('#d-mu'),
       gift_enabled: $('#d-gift', el).checked, gift_description: val('#d-gd'), gift_suggested_amount: val('#d-ga'),
-      allow_signup: $('#d-sign', el).checked,
+      allow_signup: $('#d-sign', el).checked, signup_groups: val('#d-groups'),
       is_surprise: $('#d-surprise', el).checked, surprise_note: val('#d-snote'),
       honoree_birthday: val('#d-bday') || null, date_note_enabled: $('#d-dnote-on', el).checked, date_note: val('#d-dnote'),
       show_guest_list: $('#d-list', el).checked, notify_owner: $('#d-notify', el).checked,

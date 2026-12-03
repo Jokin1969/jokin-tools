@@ -68,6 +68,7 @@ function publicEvent(ev, baseUrl) {
     gift_enabled: !!ev.gift_enabled, gift_description: ev.gift_description,
     gift_suggested_amount: ev.gift_suggested_amount, gift_suggested_text: msg.money(ev.gift_suggested_amount),
     allow_signup: !!ev.allow_signup, show_guest_list: !!ev.show_guest_list,
+    signup_groups: db.signupGroups(ev),
     organizer: publicOrganizerName(ev.user_id), consent_version: db.CONSENT_VERSION,
     public_url: link,
   };
@@ -104,6 +105,7 @@ function ownerNotice(req, ev, a, { subject, heading, intro }) {
     ['Nombre', a.first_name], ['Apellidos', a.last_name],
     ['Móvil', a.phone, tel], ['Email', a.email, a.email ? `mailto:${a.email}` : null],
     [`Relación con ${msg.firstName(ev.honoree_name) || 'quien celebra'}`, a.relationship],
+    ['Grupo', a.group_name],
     ['¿Viene?', rsvp[a.rsvp]],
     ev.gift_enabled ? ['Regalo', `${gift[a.gift]}${a.gift === 'yes' && Number.isFinite(a.gift_amount) ? ` · ${msg.money(a.gift_amount)}` : ''}`] : null,
     ['Mensaje', a.guest_message],
@@ -205,6 +207,11 @@ router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res)
     const missing = [['first_name', 'el nombre'], ['last_name', 'los apellidos'], ['relationship', 'tu relación con quien celebra']]
       .filter(([k]) => !String(b[k] || '').trim()).map(([, label]) => label);
     if (missing.length) return res.status(400).json({ error: `Falta ${missing.join(', ')}.` });
+    // Con lista de grupos, elegir uno es obligatorio (lo de la lista o lo escrito en «Otro»).
+    // Sin lista, el grupo lo pone el organizador y lo que llegue se ignora.
+    const groups = db.signupGroups(ev);
+    const group = groups.length ? String(b.group_name || '').trim() : null;
+    if (groups.length && !group) return res.status(400).json({ error: 'Elige en qué grupo encajas mejor (o escribe el tuyo en «Otro»).' });
     if (!msg.isEmail(b.email)) return res.status(400).json({ error: 'Pon un email válido: ahí te llegará tu enlace.' });
     if (!msg.normalizePhone(b.phone)) return res.status(400).json({ error: 'Pon un móvil válido (con prefijo si no es de España).' });
     if (b.consent !== true) return res.status(400).json({ error: 'Para apuntarte tienes que aceptar el uso de tus datos para este evento.' });
@@ -218,6 +225,7 @@ router.post('/api/public/e/:token/signup', signupLimiter, json, async (req, res)
 
     const a = db.addAttendee(ev.id, {
       first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone, relationship: b.relationship, rsvp: 'yes',
+      group_name: group,
     }, 'signup');
     db.recordConsent(a.id);
     emailPersonalLink(ev, a, baseUrl);
@@ -250,7 +258,7 @@ function guestPayload(req, a, ev) {
     mode: 'invite',
     event: publicEvent(ev, mailer.getBaseUrl(req)),
     me: {
-      name: a.name, first_name: a.first_name, last_name: a.last_name, relationship: a.relationship,
+      name: a.name, first_name: a.first_name, last_name: a.last_name, relationship: a.relationship, group_name: a.group_name,
       phone: a.phone, email: a.email,
       rsvp: a.rsvp, gift: a.gift, gift_amount: a.gift_amount,
       guest_message: a.guest_message, responded: !!a.responded_at, consented: !!a.consent_at,
@@ -334,7 +342,7 @@ function ownEvent(req, res) {
 function eventBundle(req, ev) {
   const baseUrl = mailer.getBaseUrl(req);
   return {
-    event: { ...ev, photo_url: ev.honoree_photo ? `/organizer/photo/${ev.public_token}` : null, public_url: `${baseUrl}/organizer/e/${ev.public_token}` },
+    event: { ...ev, signup_groups_list: db.signupGroups(ev), photo_url: ev.honoree_photo ? `/organizer/photo/${ev.public_token}` : null, public_url: `${baseUrl}/organizer/e/${ev.public_token}` },
     preview: publicEvent(ev, baseUrl),
     surprise_default: msg.surpriseText({ ...ev, is_surprise: 1, surprise_note: null }),
     date_note_default: msg.dateNoteDefault(ev),

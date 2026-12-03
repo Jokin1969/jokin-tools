@@ -496,3 +496,47 @@ test('el regalo que vino activado sin configurar se apaga una vez; el configurad
   assert.equal(odb.migrateGiftOff(), 0, 'una sola vez: si lo activas tú, no se vuelve a apagar');
   assert.equal(odb.getEventById(sinConfig.id).gift_enabled, 1);
 });
+
+
+test('grupos al apuntarse: obligatorio si hay lista, «Otro» con texto libre, y llega en la ficha', async () => {
+  const { event } = await newEvent({ signup_groups: 'Familia\n  Laboratorio actual \n\nfamilia\nOtro\nOtros colegas del trabajo' });
+  const pub = (await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body;
+  assert.deepEqual(pub.event.signup_groups, ['Familia', 'Laboratorio actual', 'Otros colegas del trabajo'],
+    'sin vacías ni repetidas, y «Otro» lo pone la página');
+
+  const url = `/organizer/api/public/e/${event.public_token}/signup`;
+  const sin = await jsonOf(await call('POST', url, { body: { ...SIGNUP, email: 'g0@x.com' } }));
+  assert.equal(sin.status, 400);
+  assert.match(sin.body.error, /grupo/);
+  assert.equal((await call('POST', url, { body: { ...SIGNUP, email: 'g0@x.com', group_name: '   ' } })).status, 400);
+
+  sent.length = 0;
+  assert.equal((await jsonOf(await call('POST', url, { body: { ...SIGNUP, email: 'g1@x.com', group_name: 'Laboratorio actual' } }))).body.status, 'created');
+  assert.equal((await jsonOf(await call('POST', url, { body: { ...SIGNUP, email: 'g2@x.com', group_name: 'Amigos del gimnasio' } }))).body.status, 'created');
+  await new Promise(res => setTimeout(res, 50));
+  const b = (await jsonOf(await call('GET', `/organizer/api/events/${event.id}`, { user: A }))).body;
+  const byMail = Object.fromEntries(b.attendees.map(a => [a.email, a.group_name]));
+  assert.equal(byMail['g1@x.com'], 'Laboratorio actual');
+  assert.equal(byMail['g2@x.com'], 'Amigos del gimnasio', 'lo escrito en «Otro»');
+  const g2 = b.attendees.find(a => a.email === 'g2@x.com');
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/public/i/${g2.token}`))).body.me.group_name, 'Amigos del gimnasio', 'y lo ve en «Tus datos»');
+  assert.deepEqual(b.event.signup_groups_list, ['Familia', 'Laboratorio actual', 'Otros colegas del trabajo']);
+  const ficha = sent.find(m => m.to === 'ana.org@test.com');
+  assert.match(ficha.html, />Grupo<[\s\S]*Laboratorio actual/);
+
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { signup_groups: '' } });
+  assert.deepEqual((await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body.event.signup_groups, [], 'vacío: no se pregunta');
+  assert.equal((await jsonOf(await call('POST', url, { body: { ...SIGNUP, email: 'g3@x.com' } }))).body.status, 'created');
+});
+
+test('la lista del primer evento se carga UNA vez en los eventos que ya había; luego se respeta', async () => {
+  const viejo = (await newEvent()).event;
+  const conLista = (await newEvent({ signup_groups: 'Solo esta' })).event;
+  odb.db.prepare("DELETE FROM org_meta WHERE key = 'signup_groups_seed_v1'").run();
+  assert.ok(odb.seedSignupGroups() >= 1);
+  assert.deepEqual(odb.signupGroups(odb.getEventById(viejo.id)), odb.FIRST_EVENT_GROUPS);
+  assert.deepEqual(odb.signupGroups(odb.getEventById(conLista.id)), ['Solo esta']);
+  await call('PUT', `/organizer/api/events/${viejo.id}`, { user: A, body: { signup_groups: '' } });
+  assert.equal(odb.seedSignupGroups(), 0);
+  assert.deepEqual(odb.signupGroups(odb.getEventById(viejo.id)), [], 'si la vacías tú, no vuelve');
+});
