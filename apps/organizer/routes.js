@@ -129,8 +129,9 @@ function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 function rsvpLabel(r) { return { yes: 'viene', no: 'no viene', maybe: 'aún no lo sabe', pending: 'sin responder' }[r] || r; }
 
-function describeResponse(a) {
+function describeResponse(a, ev) {
   const parts = [`${a.name} ${rsvpLabel(a.rsvp)}`];
+  if (!ev.gift_enabled) return parts.join('') + '.' + (a.guest_message ? `\n\nMensaje: «${a.guest_message}»` : '');
   if (a.gift === 'yes') parts.push(`participa en el regalo${Number.isFinite(a.gift_amount) ? ` con ${msg.money(a.gift_amount)}` : ''}`);
   if (a.gift === 'no') parts.push('no participa en el regalo');
   return parts.join(', ') + '.' + (a.guest_message ? `\n\nMensaje: «${a.guest_message}»` : '');
@@ -140,7 +141,7 @@ async function emailPersonalLink(ev, attendee, baseUrl) {
   if (!attendee.email || !mailer.smtpConfigured()) return false;
   const personal = `${baseUrl}/organizer/i/${attendee.token}`;
   const surprise = msg.surpriseText(ev);
-  const text = `¡Hola ${attendee.first_name || msg.firstName(attendee.name)}!\n\n${surprise ? surprise + '\n\n' : ''}Este es tu enlace personal para ${ev.title}. Desde ahí puedes confirmar si vienes, cambiar tu respuesta, participar en el regalo y votar:\n\n${personal}\n\nGuárdalo: es sólo tuyo.`;
+  const text = `¡Hola ${attendee.first_name || msg.firstName(attendee.name)}!\n\n${surprise ? surprise + '\n\n' : ''}Este es tu enlace personal para ${ev.title}. Desde ahí puedes confirmar si vienes, cambiar tu respuesta${ev.gift_enabled ? ', participar en el regalo' : ''} y votar:\n\n${personal}\n\nGuárdalo: es sólo tuyo.`;
   try {
     await mailer.sendEventEmail({ event: ev, to: attendee.email, subject: `Tu invitación: ${ev.title}`, text, personalLink: personal, eventLink: `${baseUrl}/organizer/e/${ev.public_token}` });
     db.markContacted(ev.id, attendee.id, 'email', 'Enlace personal');
@@ -270,11 +271,14 @@ router.post('/api/public/i/:token/respond', guestLimiter, json, (req, res) => {
     const ctx = guestCtx(req, res);
     if (!ctx || needsConsent(ctx, req.body, res)) return;
     const before = ctx.a;
-    const after = db.respond(before, req.body || {});
-    const changed = ['rsvp', 'gift', 'gift_amount', 'guest_message'].some(k => before[k] !== after[k]);
+    // Sin regalo activado, lo que llegue sobre el regalo se ignora: ni se guarda ni avisa.
+    const body = { ...(req.body || {}) };
+    if (!ctx.ev.gift_enabled) { delete body.gift; delete body.gift_amount; }
+    const after = db.respond(before, body);
+    const changed = ['rsvp', 'guest_message', ...(ctx.ev.gift_enabled ? ['gift', 'gift_amount'] : [])].some(k => before[k] !== after[k]);
     if (changed) {
       ownerNotice(req, ctx.ev, after, {
-        subject: `${after.name}: ${rsvpLabel(after.rsvp)}`, heading: 'Respuesta actualizada', intro: describeResponse(after),
+        subject: `${after.name}: ${rsvpLabel(after.rsvp)}`, heading: 'Respuesta actualizada', intro: describeResponse(after, ctx.ev),
       });
     }
     res.json(guestPayload(req, after, ctx.ev));

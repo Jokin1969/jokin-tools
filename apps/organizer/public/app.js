@@ -936,9 +936,12 @@ function tabDetails(el) {
           ${p.maps_embed ? `<iframe class="map-frame" src="${esc(p.maps_embed)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Mapa"></iframe><p><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">Probar el enlace del mapa ↗</a></p>` : '<p class="hint">Pon la dirección para ver el mapa.</p>'}
         </div>
         <div class="card"><h2>Regalo</h2>
-          <label class="check"><input type="checkbox" id="d-gift" ${ck('gift_enabled')}> Hay regalo conjunto</label>
-          <div class="field"><label for="d-gd">Qué se regala</label><textarea id="d-gd" rows="2" maxlength="600">${v('gift_description')}</textarea></div>
-          <div class="field"><label for="d-ga">Aportación sugerida por persona (€)</label><input type="number" id="d-ga" min="0" step="0.5" value="${v('gift_suggested_amount')}"></div>
+          <label class="check"><input type="checkbox" id="d-gift" ${ck('gift_enabled')}> <span>Preguntar por el regalo conjunto</span></label>
+          <p class="hint" style="margin-top:0">Mientras esté desmarcado no se habla del regalo en ningún sitio: ni en la página, ni en el enlace personal, ni en los emails. Actívalo cuando quieras abrir esa fase y manda la plantilla «Regalo».</p>
+          <div id="d-gift-box"${ev.gift_enabled ? '' : ' hidden'}>
+            <div class="field"><label for="d-gd">Qué se regala</label><textarea id="d-gd" rows="2" maxlength="600">${v('gift_description')}</textarea></div>
+            <div class="field"><label for="d-ga">Aportación sugerida por persona (€)</label><input type="number" id="d-ga" min="0" step="0.5" value="${v('gift_suggested_amount')}"></div>
+          </div>
         </div>
         <div class="card"><h2>Página pública</h2>
           <label class="check"><input type="checkbox" id="d-sign" ${ck('allow_signup')}> Cualquiera con el enlace puede apuntarse</label>
@@ -962,6 +965,7 @@ function tabDetails(el) {
       ta.focus(); ta.setSelectionRange(ta.value.length - 1, ta.value.length - 1);
     }
   });
+  $('#d-gift', el).addEventListener('change', e => { $('#d-gift-box', el).hidden = !e.target.checked; });
   $('#d-photo-btn', el).addEventListener('click', () => $('#d-photo', el).click());
   $('#d-photo', el).addEventListener('change', e => uploadPhoto(e.target.files[0]));
   const pdel = $('#d-photo-del', el);

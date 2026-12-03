@@ -210,6 +210,15 @@ function migrateSurpriseTemplates() {
 }
 migrateSurpriseTemplates();
 
+// Al principio el regalo venía ACTIVADO por defecto y se preguntaba sin haberlo
+// configurado. Se apaga una vez en los eventos donde nadie llegó a configurarlo (sin
+// descripción ni importe); las respuestas que hubiera se conservan, sólo dejan de verse.
+function migrateGiftOff() {
+  return onceOnly('gift_off_v1', () => db.prepare(`UPDATE org_events SET gift_enabled = 0
+    WHERE gift_enabled = 1 AND gift_description IS NULL AND gift_suggested_amount IS NULL`).run().changes);
+}
+migrateGiftOff();
+
 console.log('[organizer] Tables ready at:', DB_PATH);
 
 const EVENT_TYPES = [
@@ -295,6 +304,8 @@ function createEvent(userId, input) {
   const f = cleanEventFields(input);
   if (!f.honoree_name) throw httpError(400, '¿De quién es el cumpleaños? Falta el nombre.');
   f.title = f.title || defaultTitle(type, f.honoree_name, f.honoree_age);
+  // El regalo es otra fase: no se pregunta nada de él hasta que el organizador lo active.
+  if (!('gift_enabled' in f)) f.gift_enabled = 0;
 
   return db.transaction(() => {
     const cols = Object.keys(f);
@@ -634,7 +645,7 @@ module.exports = {
   createEvent, getEvent, getEventById, getEventByPublicToken, listEvents, updateEvent, setEventPhoto, deleteEvent,
   addAttendee, getAttendee, getAttendeeByToken, findAttendeeByEmail, listAttendees, updateAttendee, deleteAttendee,
   respond, listGroups, stats, guestList, markContacted, listMessages, splitName,
-  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates,
+  CONSENT_VERSION, recordConsent, LINK_KINDS, addLink, listLinks, deleteLink, migrateLegacyTemplates, LEGACY_INVITACION, migrateSurpriseTemplates, migrateGiftOff,
   listTemplates, getTemplate, saveTemplate, deleteTemplate,
   createPoll, listPolls, vote, setPollClosed, deletePoll,
   addComment, listComments, deleteComment,

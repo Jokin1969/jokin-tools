@@ -438,6 +438,7 @@ test('email al organizador por cada inscripción: todos los datos, «Responder»
     assert.ok(m.html.includes(bit), bit);
   }
   assert.match(m.text, /Móvil: 633 444 555/);
+  assert.match(m.html, />Regalo</, 'con el regalo activado, la fila sí está (el test de «apagado» no mira en falso)');
 
   await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { notify_owner: false } });
   sent.length = 0;
@@ -455,4 +456,43 @@ test('nota de la fecha real: sólo si se marca, con propuesta calculada o con te
   assert.equal((await jsonOf(await call('GET', url))).body.event.date_note_text, b.date_note_default);
   await call('PUT', `/organizer/api/events/${b.event.id}`, { user: A, body: { date_note: 'Su cumple cae en Semana Santa.' } });
   assert.equal((await jsonOf(await call('GET', url))).body.event.date_note_text, 'Su cumple cae en Semana Santa.');
+});
+
+test('regalo apagado por defecto: ni en la página, ni en los emails, ni se guarda lo que llegue', async () => {
+  const r = await jsonOf(await call('POST', '/organizer/api/events', { user: A, body: { type: 'cumpleanos', honoree_name: 'Nora Pérez' } }));
+  const { event } = r.body;
+  assert.equal(event.gift_enabled, 0);
+  assert.equal((await jsonOf(await call('GET', `/organizer/api/public/e/${event.public_token}`))).body.event.gift_enabled, false);
+
+  sent.length = 0;
+  const s = await jsonOf(await call('POST', `/organizer/api/public/e/${event.public_token}/signup`, { body: { ...SIGNUP, email: 'fase1@x.com' } }));
+  await new Promise(res => setTimeout(res, 50));
+  const toGuest = sent.find(m => m.to === 'fase1@x.com');
+  const toOwner = sent.find(m => m.to === 'ana.org@test.com');
+  assert.ok(!/regalo/i.test(toGuest.text), toGuest.text);
+  assert.ok(!/regalo/i.test(toOwner.text), toOwner.text);
+  assert.ok(!/>Regalo</.test(toOwner.html), 'la ficha no lleva fila de regalo');
+
+  sent.length = 0;
+  const after = await jsonOf(await call('POST', `/organizer/api/public/i/${s.body.token}/respond`, { body: { gift: 'yes', gift_amount: 50 } }));
+  await new Promise(res => setTimeout(res, 50));
+  assert.equal(after.body.me.gift, 'pending', 'lo que llega del regalo se ignora');
+  assert.equal(after.body.me.gift_amount, null);
+  assert.ok(!sent.some(m => m.to === 'ana.org@test.com'), 'y no salta ningún aviso');
+
+  await call('PUT', `/organizer/api/events/${event.id}`, { user: A, body: { gift_enabled: true } });
+  const on = await jsonOf(await call('POST', `/organizer/api/public/i/${s.body.token}/respond`, { body: { gift: 'yes', gift_amount: 50 } }));
+  assert.equal(on.body.me.gift, 'yes', 'activado, vuelve a funcionar');
+});
+
+test('el regalo que vino activado sin configurar se apaga una vez; el configurado se respeta', async () => {
+  const sinConfig = (await jsonOf(await call('POST', '/organizer/api/events', { user: A, body: { type: 'cumpleanos', honoree_name: 'Uno', gift_enabled: true } }))).body.event;
+  const conImporte = (await jsonOf(await call('POST', '/organizer/api/events', { user: A, body: { type: 'cumpleanos', honoree_name: 'Dos', gift_enabled: true, gift_suggested_amount: 15 } }))).body.event;
+  odb.db.prepare("DELETE FROM org_meta WHERE key = 'gift_off_v1'").run();
+  assert.ok(odb.migrateGiftOff() >= 1);
+  assert.equal(odb.getEventById(sinConfig.id).gift_enabled, 0);
+  assert.equal(odb.getEventById(conImporte.id).gift_enabled, 1);
+  await call('PUT', `/organizer/api/events/${sinConfig.id}`, { user: A, body: { gift_enabled: true } });
+  assert.equal(odb.migrateGiftOff(), 0, 'una sola vez: si lo activas tú, no se vuelve a apagar');
+  assert.equal(odb.getEventById(sinConfig.id).gift_enabled, 1);
 });
