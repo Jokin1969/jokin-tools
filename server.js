@@ -171,6 +171,12 @@ app.use('/pastillero', pastilleroRouter);
 const galenicaRouter = require('./apps/galenica/routes');
 app.use('/galenica', requireApp('galenica'), galenicaRouter);
 
+// ─── Organizer (eventos) ─────────────────────────────────────────────────────────
+// NOT gated at the top level: guests open /organizer/e/:token and /organizer/i/:token
+// without an account. The router gates everything else with requireApp('organizer').
+const organizerRouter = require('./apps/organizer/routes');
+app.use('/organizer', organizerRouter);
+
 // ─── Hub root (requires login) ──────────────────────────────────────────────────
 app.get('/', requireAuth, (req, res) => {
   res.sendFile(path.join(__dirname, 'src', 'index.html'));

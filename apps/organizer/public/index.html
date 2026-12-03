@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Organizer · Jokin's Tools</title>
+  <link rel="icon" type="image/svg+xml" href="/organizer/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/hub-nav.css?v=5" />
+  <script src="/src/hub-nav.js?v=3" defer></script>
+  <link rel="stylesheet" href="/organizer/assets/organizer.css?v=1" />
+  <link rel="stylesheet" href="/organizer/assets/panel.css?v=1" />
+</head>
+<body>
+  <nav class="hub-nav" data-app="organizer">
+    <a href="/" class="hub-nav-brand" title="Jokin's Tools Hub">
+      <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="24" cy="24" r="4" fill="#00B8D4"/>
+        <ellipse cx="24" cy="24" rx="20" ry="8" stroke="#1B6CB0" stroke-width="1.5" fill="none" opacity="0.7"/>
+        <ellipse cx="24" cy="24" rx="20" ry="8" stroke="#009B8D" stroke-width="1.5" fill="none" opacity="0.65" transform="rotate(60 24 24)"/>
+        <ellipse cx="24" cy="24" rx="20" ry="8" stroke="#0028A5" stroke-width="1.5" fill="none" opacity="0.5" transform="rotate(120 24 24)"/>
+      </svg>
+      <span class="hub-nav-brand-name"><span class="jn-accent">J</span>okin's Tools</span>
+    </a>
+    <div class="hub-nav-links">
+      <a href="/" class="hub-nav-link" data-app="hub">Hub</a>
+      <a href="/re-memory" class="hub-nav-link" data-app="re-memory">Re-memory</a>
+      <a href="/organizer" class="hub-nav-link is-current" data-app="organizer" aria-current="page">Organizer</a>
+    </div>
+  </nav>
+
+  <header class="org-header">
+    <div class="wrap org-header-in">
+      <a href="#/" class="org-logo">
+        <span class="org-logo-mark" aria-hidden="true">🎉</span>
+        <span>
+          <span class="org-logo-t">Organizer</span>
+          <span class="org-logo-s">Eventos con la gente que importa</span>
+        </span>
+      </a>
+      <button class="btn btn-primary" id="btn-new" type="button">+ Nuevo evento</button>
+    </div>
+  </header>
+
+  <main class="wrap" id="app">
+    <p class="empty">Cargando…</p>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/organizer/assets/app.js?v=1"></script>
+</body>
+</html>

@@ -186,6 +186,20 @@ const APPS = [
       <path d="M48 16l8-8M42 10l16-16" stroke="#00B8D4" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
     </svg>`,
   },
+  {
+    id: 'organizer',
+    name: 'Organizer',
+    path: '/organizer',
+    desc: 'Organiza eventos sencillos, empezando por cumpleaños: invitados por grupos, confirmaciones, regalo conjunto, votaciones y opiniones. Mensajes con plantillas por email y WhatsApp, y página pública para que la gente se apunte.',
+    tags: ['Eventos', 'WhatsApp', 'Email'],
+    icon: `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" class="card-icon" aria-hidden="true">
+      <rect x="10" y="14" width="44" height="40" rx="5" stroke="#1B6CB0" stroke-width="2"/>
+      <path d="M10 24h44M22 10v8M42 10v8" stroke="#0097B2" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="24" cy="38" r="5" stroke="#009B8D" stroke-width="2"/>
+      <circle cx="40" cy="38" r="5" stroke="#00B8D4" stroke-width="2"/>
+      <path d="M29 38h6" stroke="#1B6CB0" stroke-width="2" stroke-linecap="round"/>
+    </svg>`,
+  },
 ];
 
 const APP_IDS = APPS.map(a => a.id);

@@ -26,7 +26,7 @@ distintas del Mapa de abajo. Para que las fusiones a `main` sigan siendo automá
 | Ruta | Qué es | Reglas |
 |---|---|---|
 | `server.js`, `src/`, `public/`, `lib/`, `test/` | Hub principal (Node/Express) | Las de este fichero |
-| `apps/asignacion/`, `apps/auth/`, `apps/bitacora/`, `apps/datamatrix/`, `apps/feep/`, `apps/galenica/`, `apps/imprimir/`, `apps/pastillero/`, `apps/qr-tis/`, `apps/re-memory/` | Micro-apps del hub (Node/Express) | Las de este fichero |
+| `apps/asignacion/`, `apps/auth/`, `apps/bitacora/`, `apps/datamatrix/`, `apps/feep/`, `apps/galenica/`, `apps/imprimir/`, `apps/organizer/`, `apps/pastillero/`, `apps/qr-tis/`, `apps/re-memory/` | Micro-apps del hub (Node/Express) | Las de este fichero |
 | `apps/batchwork/` | Operaciones por lotes sobre ficheros (Node + scripts Python auxiliares) | Las de este fichero |
 | `apps/shmir-design/` | Proyecto Python 3.11+ independiente: CLI, interfaz Streamlit y una operación en el sidebar de Batchwork | **`apps/shmir-design/CLAUDE.md`** |
 | `apps/shmir/` | El hub sirviendo esa interfaz Streamlit en `/shmir` (proceso hijo + proxy) | Las de este fichero |
@@ -47,6 +47,14 @@ que la sincronización es un espejo completo en cada arranque —copia lo nuevo,
 borra del volumen lo que ya no esté en el repo—, no una siembra de una sola vez.
 Servida en `GET /pastillero/assets/pill/<CN>.png`, compartida tal cual por
 Pastillero, Data Matrix, Asignación y Galénica.
+
+`apps/organizer/` (eventos: invitados, mensajes por email/WhatsApp, votaciones) se
+monta **sin puerta** en `server.js`, como Pastillero: los invitados no tienen cuenta y
+entran por enlace (`/organizer/e/:token` página pública, `/organizer/i/:token` enlace
+personal). Las rutas públicas van PRIMERO en su router y todo lo demás queda detrás de
+`router.use(requireApp('organizer'))`; añadir una ruta del organizador por encima de esa
+línea la deja abierta sin login. Lo público nunca devuelve teléfonos, emails ni enlaces
+personales de otros (`test/organizer.routes.test.js` lo comprueba).
 
 `apps/galenica/ingest.js` alimenta el catálogo de Galénica con los Código Nacional
 que van entrando por Data Matrix y Asignación — DE UN SOLO SENTIDO: esas dos apps
