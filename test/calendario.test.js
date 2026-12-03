@@ -91,6 +91,11 @@ test('y el reloj adelantado adelanta de verdad', () => {
   // Sin esto, el test de arriba pasaría igual si el parche no hiciera nada: el control
   // adversario de su propio instrumento. Un cliente que no se parece al real no prueba
   // nada, y un reloj que no se mueve tampoco.
+  // En el hijo NO: allí «hoy» ya va 400 días por delante, pero SALTO_DIAS=4000 se
+  // cuenta desde la fecha real, así que la cuenta caducaba sola del 27 de noviembre al
+  // 31 de diciembre (2026-12-03: 2037 frente a 2028 + 10). El padre ya lo comprueba
+  // con el reloj real.
+  if (process.env.CALENDARIO_HIJO) return;
   const r = spawnSync(
     process.execPath,
     ['--require', path.join(__dirname, 'helpers', 'reloj-adelantado.js'),
