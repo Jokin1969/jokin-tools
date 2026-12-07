@@ -601,8 +601,20 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
     # Y una DECISION registrada —un candidato retirado del panel— no se pinta en rojo:
     # sale en todas las corridas de esa secuencia, y un aviso permanente deja de leerse.
     # Quien decide cual es cual es `presentation` (regla 6), no esta linea.
-    for nota in selection_notes(seleccion):
-        (st.warning if nota["avisa"] else st.info)(nota["texto"])
+    # Los AVISOS accionables (p. ej. «se pedían 50, salen 14») van visibles. Las
+    # DECISIONES registradas (retirada de un candidato, inmunes al corte) NO son avisos:
+    # salen en todas las corridas de esa secuencia, así que apiladas a tamaño completo
+    # son un muro permanente — van a un expander, presentes y a un clic. Quién es cuál lo
+    # decide `presentation` con `avisa` (regla 6), no esta línea.
+    notas = selection_notes(seleccion)
+    for nota in notas:
+        if nota["avisa"]:
+            st.warning(nota["texto"])
+    decisiones = [n for n in notas if not n["avisa"]]
+    if decisiones:
+        with st.expander(f"Decisiones registradas de la selección ({len(decisiones)})"):
+            for nota in decisiones:
+                st.caption(nota["texto"])
 
     # EL SEMAFORO TAMBIEN LEE LOS ALMACENES. Contaba los filtros de la ventana, que no
     # saben nada del registro del proyecto: decia «6 de 10» con una corrida de BLAST
@@ -653,7 +665,14 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
     referencia_carga = seed_load_reference(
         stores=almacenes, species=nombre, starts=chosen_starts(seleccion),
     )
-    (st.caption if referencia_carga["hay"] else st.warning)(referencia_carga["texto"])
+    if referencia_carga["hay"]:
+        st.caption(referencia_carga["texto"])
+    else:
+        # NOT_RUN VISIBLE en el titular; el «por qué» largo, plegado. No se esconde el
+        # estado —esa es la regla—, sólo la explicación de por qué no se puede leer aún.
+        st.warning(referencia_carga["titular"])
+        with st.expander("Por qué la carga de seed no se puede leer todavía"):
+            st.caption(referencia_carga["detalle"])
 
     # Y LA LECTURA DE ESOS PERCENTILES, ARRIBA Y NO DENTRO DE LA TABLA. Once candidatos
     # por cuatro clases son 44 celdas: el percentil esta pegado a su conteo desde el

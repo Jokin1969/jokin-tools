@@ -2125,6 +2125,7 @@ def seed_load_reference(*, stores, species: str, starts) -> dict[str, object]:
             f"{missing_file_text(species)} y una corrida guardada en el proyecto. "
             f"{WHY_BOTH_REFERENCES} {WHY_NO_PERCENTILE_FOR_THE_TOTAL}"
         )
+        titular = "CARGA DE SEED SIN REFERENCIA — NOT_RUN."
     else:
         # DE QUE CORRIDA SALE CADA COLUMNA, y no «de la ultima». Con el eje dual hay una
         # por organismo y el texto tiene que nombrarlas: decir «la corrida X» al lado de
@@ -2146,6 +2147,13 @@ def seed_load_reference(*, stores, species: str, starts) -> dict[str, object]:
                 f" SIN CORRER todavía: {', '.join(faltan)}. Esas celdas van vacías y no "
                 f"es por falta de fichero — es que falta esa corrida, que es otra cosa."
             )
+        titular = "Percentiles y controles por catálogo."
+
+    # EL TEXTO, PARTIDO para la pantalla: el titular (el estado) va visible y el «por qué»
+    # largo baja a un expander. `texto` NO se toca —lo leen el informe (golden) y el CSV,
+    # que no tienen dónde plegar—; `detalle` se DERIVA quitándole el titular, así que no
+    # hay dos versiones del mismo texto que puedan discrepar.
+    detalle = texto[len(titular):].lstrip() if texto.startswith(titular) else texto
 
     return {
         "hay": ultima is not None,
@@ -2169,6 +2177,10 @@ def seed_load_reference(*, stores, species: str, starts) -> dict[str, object]:
         # que su celda diga `SIN_CONSULTAR` en vez de quedarse vacia (errata nº 55).
         "con_corrida": _catalogos_con_corrida(almacen, organismos),
         "texto": texto,
+        # Titular (visible) y detalle (plegable) para la pantalla; `texto` sigue entero
+        # para el informe y el CSV. Ver el comentario de arriba.
+        "titular": titular,
+        "detalle": detalle,
     }
 
 
