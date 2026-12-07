@@ -230,7 +230,12 @@ class TestElPintorUNICOloAplica(unittest.TestCase):
         # Y ANTES de las dos salidas: la pintada y la que se lleva tienen que decir lo
         # mismo. Si se normalizara sólo una, el TSV y la tabla discreparían.
         self.assertLess(cuerpo.index("table_cells("), cuerpo.index("st.dataframe("))
-        self.assertLess(cuerpo.index("table_cells("), cuerpo.index("table_tsv("))
+        # La salida que se lleva ya NO la monta la página: el refactor del pintor único
+        # (2026-09-09) movió el TSV a `presentation`, así que hoy `_tabla` llama a
+        # `table_actions(` sobre las MISMAS filas ya normalizadas —`table_tsv(` vive en
+        # `presentation.py`, no aquí—. El invariante es el mismo; se comprueba contra la
+        # llamada que SÍ está en la página. Buscar `table_tsv(` fallaba por eso.
+        self.assertLess(cuerpo.index("table_cells("), cuerpo.index("table_actions("))
 
     def test_y_DECLARA_el_dtype_de_las_enteras(self):
         # SIN LOS COMENTARIOS: el que explica la diferencia entre `Int64` y `int64` los
