@@ -2226,7 +2226,11 @@ def main() -> None:
         nombre_modelo = retomado["especie"]
         st.caption(f"Paso 1 · especie — **{nombre_modelo}**, del proyecto.")
     else:
-        _cabecera_paso(1, step_plain(1))
+        # La cabecera del paso NO se repinta una vez diseñado: una pregunta grande sobre
+        # algo ya contestado estorba al panel. El desplegable sí se queda —conserva la
+        # especie elegida y deja cambiarla— sólo pierde el titular.
+        if accion != ACCION_DISENAR:
+            _cabecera_paso(1, step_plain(1))
         opciones = species_options()
         # El desplegable, ESTRECHO, y la nota a su derecha. A todo lo ancho, la frase que
         # explica que pasa con esa especie caia debajo y a 14 px.
@@ -2299,7 +2303,10 @@ def main() -> None:
             f"**{retomado['nombre']}**, con su anatomía."
         )
     else:
-        _cabecera_paso(2, step_plain(2))
+        # Igual que el paso 1: la cabecera no se repinta una vez diseñado. La rejilla de
+        # subida ya baja a un expander plegado (abajo), así que el titular sobra.
+        if accion != ACCION_DISENAR:
+            _cabecera_paso(2, step_plain(2))
         # LA REJILLA ES 2x2 Y NO DOS COLUMNAS DE TRES. Antes, la izquierda llevaba el
         # mRNA del diseño y su GenBank y la derecha la SEGUNDA especie entera, así que
         # los dos controles de una misma especie quedaban en columnas distintas y los de
