@@ -2923,6 +2923,34 @@ def informe_state_text(documento) -> str:
     return WHAT_COMPLETE_MEANS
 
 
+def informe_state_parts(documento) -> dict[str, object]:
+    """El estado del informe partido en TITULAR (visible) y DETALLE (plegable).
+
+    `informe_state_text` devuelve el texto entero y no se toca —lo usa el bloque
+    exportable, que no tiene dónde plegar—. En la PANTALLA, el estado (PARCIAL /
+    COMPLETO, y cuántos frentes faltan) es lo que hay que ver de un vistazo; el «qué
+    significa» largo va a un expander. El estado NO se esconde: va en el titular,
+    siempre visible — un PARCIAL en un anexo se lee después de haber creído la tabla.
+    """
+    from .informe_doc import WHAT_COMPLETE_MEANS, WHAT_PARTIAL_MEANS
+
+    if documento.state == "PARCIAL":
+        n = len(documento.open_fronts)
+        return {
+            "parcial": True,
+            "titular": f"Informe PARCIAL · {n} frente(s) todavía abierto(s).",
+            "detalle": (
+                f"{WHAT_PARTIAL_MEANS} Frentes abiertos: "
+                f"{', '.join(documento.open_fronts)}."
+            ),
+        }
+    return {
+        "parcial": False,
+        "titular": "Informe COMPLETO.",
+        "detalle": WHAT_COMPLETE_MEANS,
+    }
+
+
 # ───────────────── fiabilidad de la frontera del 3'UTR: `.gb` o NO_FIABLE ──────────
 #
 # La entrada preferente es el `.gb`. Un FASTA con el CDS tecleado se acepta —hay que

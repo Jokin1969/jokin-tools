@@ -187,7 +187,7 @@ from shmir_design.presentation import (  # noqa: E402
     front_progress,
     informe_documento,
     informe_files,
-    informe_state_text,
+    informe_state_parts,
     obtencion_rows,
     offtarget_catalog_from_deposit,
     offtarget_catalog_options,
@@ -782,9 +782,13 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
         # que leer, y la huella del registro lo dice con 0 corridas.
         stores=almacenes,
     )
-    (st.warning if documento.state == "PARCIAL" else st.success)(
-        informe_state_text(documento)
-    )
+    # EL ESTADO, PARTIDO: titular visible (PARCIAL/COMPLETO) + el «qué significa» largo
+    # plegado. El estado no se esconde —va en el titular—; lo que baja al expander es la
+    # explicación, para que la pantalla se lea de un vistazo. Lo decide `presentation`.
+    partes_estado = informe_state_parts(documento)
+    (st.warning if partes_estado["parcial"] else st.success)(partes_estado["titular"])
+    with st.expander("Qué significa este estado"):
+        st.caption(partes_estado["detalle"])
     # EL BOTON SE LLAMA POR LO QUE HACE, no por el nombre del fichero. Los tres se
     # etiquetaban `raton_informe_parcial.docx`, asi que la seccion se leia como una lista
     # de ficheros y se reporto como «no encuentro donde se descarga el informe» con los
@@ -2122,12 +2126,20 @@ def _renombrar(raiz, slug: str, catalogo) -> None:
 
 
 def _cabecera_paso(numero: int, guia) -> None:
-    """El encabezado de un paso: numero pequeño, titulo llano grande, y por que."""
+    """El encabezado de un paso: numero pequeño, titulo llano grande, lede corto (qué
+    hacer) y el «por qué» PLEGADO.
+
+    El por qué es la explicación larga —el motivo del paso—, y apilada bajo cada titulo
+    suma párrafos grises que alargan la página. Va a un expander: el detalle queda a un
+    clic, no se pierde (AppTest y el lector entran en él), y la página se lee de un
+    vistazo. Lo que SÍ se queda visible es el lede, que es la instrucción accionable.
+    """
     st.markdown(f'<div class="sd-paso">Paso {numero}</div>', unsafe_allow_html=True)
     st.header(guia["titulo"], anchor=False)
     st.markdown(f'<div class="sd-lede">{guia["que_se_pide"]}</div>',
                 unsafe_allow_html=True)
-    st.caption(guia["por_que"])
+    with st.expander("¿Por qué importa este paso?"):
+        st.caption(guia["por_que"])
 
 
 def main() -> None:
