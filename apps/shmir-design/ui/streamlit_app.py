@@ -2205,6 +2205,14 @@ def main() -> None:
     pendiente = str((resumen or {}).get("pendiente", ""))
     retomado = resumen if resumen and resumen["reabrible"] else None
 
+    # LA ACCION SE RESUELVE AQUI ARRIBA, en UN solo sitio, porque ahora la usan DOS
+    # cosas: lo de siempre (pintar resultados / el paso 5) y, nuevo, PLEGAR la entrada
+    # una vez diseñado — el Paso 2 se mete en un expander que se colapsa solo. Ir a
+    # resultados es dejar de ver la rejilla de subida sin perderla: el expander sigue
+    # renderizando sus uploaders (conservan el fichero), sólo se pliega. `design_action`
+    # sólo mira `session_state` y si se ha retomado, los dos conocidos ya aquí.
+    accion = design_action(st.session_state.get("accion"), resumed=retomado is not None)
+
     # ── PASO 1 · ESPECIE ────────────────────────────────────────────────────────
     #
     # Desplegable, no caja de texto. Y SIN valor por defecto: uno preseleccionado
@@ -2304,58 +2312,68 @@ def main() -> None:
         # especie va FUERA, encima de su fila: dentro de una tarjeta la hacía más alta
         # que su pareja, y clavar una altura a ojo sólo aguanta hasta el primer cambio
         # de tipografía.
-        arriba = st.columns(2)
-        with arriba[0], st.container(border=True):
-            st.markdown("**Especie del diseño** · secuencia")
-            modelo = _panel_biblioteca(
-                "mrna_diseno",
-                st.file_uploader(
-                    "mRNA — especie del diseño", type=["fa", "fasta", "txt"],
-                ),
-            )
-        with arriba[1], st.container(border=True):
-            st.markdown("**Especie del diseño** · anotación")
-            gb_modelo = _panel_biblioteca(
-                "genbank_diseno",
-                st.file_uploader(
-                    "GenBank de la especie del diseño (.gb, PREFERENTE)",
-                    type=["gb", "gbk", "genbank"],
-                    help="El CDS anotado del RefSeq. Es la via más fiable de resolver la "
-                         "anatomía: sin el, las coordenadas del CDS las tecleas tu y los "
-                         "tercios salen NO_FIABLE.",
-                ),
-            )
-        opciones_diana = [o for o in opciones if o["valor"] != nombre_modelo]
-        segunda = st.columns([2, 3])
-        with segunda[0]:
-            nombre_diana = st.selectbox(
-                "Segunda especie (opcional, para bloques conservados)",
-                [o["valor"] for o in opciones_diana],
-                index=None,
-                placeholder="ninguna",
-                format_func=lambda v: next(
-                    o["etiqueta"] for o in opciones_diana if o["valor"] == v
-                ),
-            )
-        abajo = st.columns(2)
-        with abajo[0], st.container(border=True):
-            st.markdown("**Segunda especie** · secuencia *(opcional)*")
-            diana = _panel_biblioteca(
-                "mrna_segunda",
-                st.file_uploader(
-                    "mRNA — segunda especie (opcional)", type=["fa", "fasta", "txt"],
-                ),
-            )
-        with abajo[1], st.container(border=True):
-            st.markdown("**Segunda especie** · anotación *(opcional)*")
-            gb_diana = _panel_biblioteca(
-                "genbank_segunda",
-                st.file_uploader(
-                    "GenBank de la segunda especie (.gb, opcional)",
-                    type=["gb", "gbk", "genbank"],
-                    help="Lo mismo para la segunda especie.",
-                ),
-            )
+        # LA ENTRADA SE PLIEGA AL DISEÑAR. Mismo expander SIEMPRE (no se alterna el
+        # tipo de contenedor: eso le cambiaria la identidad a los uploaders y Streamlit
+        # perderia el fichero subido). Solo cambia `expanded`: abierto mientras no se ha
+        # diseñado, plegado despues — la rejilla sigue renderizada dentro, asi que el
+        # mRNA no se pierde; ir a resultados es dejar de VERLA, no soltarla.
+        with st.expander(
+            "📄 Secuencia del gen"
+            + (" — subida; despliega para cambiarla" if accion == ACCION_DISENAR else ""),
+            expanded=(accion != ACCION_DISENAR),
+        ):
+            arriba = st.columns(2)
+            with arriba[0], st.container(border=True):
+                st.markdown("**Especie del diseño** · secuencia")
+                modelo = _panel_biblioteca(
+                    "mrna_diseno",
+                    st.file_uploader(
+                        "mRNA — especie del diseño", type=["fa", "fasta", "txt"],
+                    ),
+                )
+            with arriba[1], st.container(border=True):
+                st.markdown("**Especie del diseño** · anotación")
+                gb_modelo = _panel_biblioteca(
+                    "genbank_diseno",
+                    st.file_uploader(
+                        "GenBank de la especie del diseño (.gb, PREFERENTE)",
+                        type=["gb", "gbk", "genbank"],
+                        help="El CDS anotado del RefSeq. Es la via más fiable de resolver la "
+                             "anatomía: sin el, las coordenadas del CDS las tecleas tu y los "
+                             "tercios salen NO_FIABLE.",
+                    ),
+                )
+            opciones_diana = [o for o in opciones if o["valor"] != nombre_modelo]
+            segunda = st.columns([2, 3])
+            with segunda[0]:
+                nombre_diana = st.selectbox(
+                    "Segunda especie (opcional, para bloques conservados)",
+                    [o["valor"] for o in opciones_diana],
+                    index=None,
+                    placeholder="ninguna",
+                    format_func=lambda v: next(
+                        o["etiqueta"] for o in opciones_diana if o["valor"] == v
+                    ),
+                )
+            abajo = st.columns(2)
+            with abajo[0], st.container(border=True):
+                st.markdown("**Segunda especie** · secuencia *(opcional)*")
+                diana = _panel_biblioteca(
+                    "mrna_segunda",
+                    st.file_uploader(
+                        "mRNA — segunda especie (opcional)", type=["fa", "fasta", "txt"],
+                    ),
+                )
+            with abajo[1], st.container(border=True):
+                st.markdown("**Segunda especie** · anotación *(opcional)*")
+                gb_diana = _panel_biblioteca(
+                    "genbank_segunda",
+                    st.file_uploader(
+                        "GenBank de la segunda especie (.gb, opcional)",
+                        type=["gb", "gbk", "genbank"],
+                        help="Lo mismo para la segunda especie.",
+                    ),
+                )
         # UNA sola variable para «la secuencia con la que se va a trabajar», venga de un
         # fichero subido o de un proyecto retomado. Con dos caminos y dos nombres, todo
         # lo de abajo tendría que acordarse de cuál mirar — y ése es el patrón que este
@@ -2371,8 +2389,8 @@ def main() -> None:
     # LA ACCION SE RESUELVE UNA VEZ, aqui, y la usan los DOS sitios que dependian de
     # ella. Habia dos definiciones: esta preguntaba solo por el boton y la de mas abajo
     # sabia ademas que retomar un proyecto es ver su resultado. Con un proyecto retomado
-    # se pintaban los modales y NO se pintaba el paso 5 (errata nº 124).
-    accion = design_action(st.session_state.get("accion"), resumed=retomado is not None)
+    # se pintaban los modales y NO se pintaba el paso 5 (errata nº 124). `accion` ya se
+    # resolvio arriba —se necesita antes, para plegar la entrada—; aqui solo se usa.
     pasos = steps_rows(
         species=nombre_modelo,
         sequence_loaded=secuencia_modelo is not None,
