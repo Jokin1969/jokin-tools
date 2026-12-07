@@ -2944,6 +2944,47 @@ UNRELIABLE_OUTPUTS = (
 )
 
 
+def target_gene_label(transcript, *, species: str) -> dict[str, object]:
+    """El gen contra el que se diseña, para enseñarlo EXPLÍCITO en la interfaz.
+
+    El gen no es configuración de la app: entra con la SECUENCIA. Cambiar de gen es el
+    mismo gesto que cambiar de especie (ratón→humano) —subir otro transcrito—, así que
+    aquí no hay ninguna rama por gen: el nombre y su accession salen de la referencia que
+    el md5 del mRNA haya emparejado, o se dice que el gen lo declara quien sube.
+
+    - Con referencia verificada (`transcript` no es None): gen, accession y organismo
+      salen de ella, con sello de procedencia (`verificado = True`).
+    - Sin ella: `verificado = False`, y los campos que no hay van a `None` —nunca a un
+      valor de relleno que luego circule como dato— y el texto lo dice.
+
+    Esto es lo que convierte «cambiar de gen» en una operación de primera clase y visible:
+    el día que se añada otro gen como referencia, su etiqueta sale sola, sin tocar la
+    página (regla 6: aquí se decide, la vista sólo pinta).
+    """
+    if transcript is not None:
+        return {
+            "gen": transcript.gene,
+            "accession": transcript.accession,
+            "organismo": transcript.organism,
+            "verificado": True,
+            "texto": (
+                f"Gen diana: **{transcript.gene}** · {transcript.accession} "
+                f"({transcript.organism}) — referencia verificada por md5."
+            ),
+        }
+    return {
+        "gen": None,
+        "accession": None,
+        "organismo": species,
+        "verificado": False,
+        "texto": (
+            f"Gen diana: declarado por ti ({species}). El mRNA no coincide con ninguna "
+            f"referencia verificada, así que su anatomía no lleva sello: para cambiar de "
+            f"gen basta con subir su transcrito, igual que se cambia de especie."
+        ),
+    }
+
+
 def anatomy_reliability(anatomy) -> dict[str, object]:
     """¿La frontera del 3'UTR viene de una ANOTACION o la declaro alguien?
 

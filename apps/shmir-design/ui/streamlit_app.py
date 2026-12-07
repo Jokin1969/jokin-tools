@@ -242,6 +242,7 @@ from shmir_design.presentation import (  # noqa: E402
     anatomy_reliability,
     anatomy_rows,
     candidate_rows,
+    target_gene_label,
     connected_panel,
     cost_text,
     map_svg,
@@ -573,6 +574,12 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
                    scaffold, conservacion, recursos, accesibilidad,
                    proyecto=None) -> dict[str, str]:
     st.subheader(f"{nombre}")
+    # EL GEN DIANA, EXPLÍCITO y arriba. El gen entra con la SECUENCIA, no es config: lo
+    # decide `presentation.target_gene_label` a partir de la referencia que el md5
+    # emparejó —o dice que lo declara quien sube—. Hacerlo visible es lo que convierte
+    # «cambiar de gen» en el mismo gesto que cambiar de especie: subir otro transcrito.
+    gen = target_gene_label(transcrito, species=nombre)
+    (st.success if gen["verificado"] else st.info)(gen["texto"])
     # El camino de la corrida vive en `presentation.page_run`, no aquí. Esta página lo
     # rehacía a mano —tilaba y seleccionaba por su cuenta— y por eso se quedó sin la
     # tabla de APA medido que el CLI sí aplica: el mismo mRNA daba un panel por consola y
