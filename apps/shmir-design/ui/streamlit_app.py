@@ -754,25 +754,13 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
                 _tabla(
                     plan["disponibles"] or plan["descartados"], hide_index=True, nombre="sustitutos_inmunes.tsv", clave="tb_sustitutos_inmunes")
 
-    # ── AQUI TERMINA EL PRIMER TRAMO, y hasta ahora no lo decia ─────────────────
-    #
-    # La lista de candidatos venia seguida de todo lo demas, asi que se leia como el
-    # resultado. No lo es: es la mitad del camino, y la segunda mitad es la que decide
-    # cuales sobreviven.
-    st.divider()
-    st.info(CANDIDATES_ARE_NOT_THE_END)
-    if st.button(BUTTON_CONTINUE, type="primary", key=f"seguir_{nombre}"):
-        st.session_state[f"tramo2_{nombre}"] = True
-    if not st.session_state.get(f"tramo2_{nombre}"):
-        return {}
-
-    _tarjetas_de_comprobacion(corrida, nombre, almacenes)
-
-    # EL INFORME VA AQUI, justo debajo de los frentes. Estaba mas abajo, detras del
-    # generador de bloques, y ahi es lo ultimo que se ve: quien acaba de leer que le
-    # falta por cerrar es cuando quiere llevarselo. Es el MISMO documento que emite el
-    # CLI —`informe_documento` + `informe_files`—, no uno nuevo: dos documentos para lo
-    # mismo divergen, y el que se descarga acaba en una libreta de laboratorio.
+    # EL INFORME VA EN EL PANEL, con los candidatos y ANTES de cerrar frentes: es lo
+    # que vienes a llevarte. Estaba escondido tras «Seguir» —detrás de los frentes y del
+    # generador de bloques, lo último que se veía—. Es el MISMO documento que emite el
+    # CLI (`informe_documento` + `informe_files`), no uno nuevo: dos documentos para lo
+    # mismo divergen, y el que se descarga acaba en una libreta de laboratorio. Lleva el
+    # estado de los frentes (PARCIAL/COMPLETO) ya calculado arriba, así que al cerrar uno
+    # en el tramo de abajo y repintar, el informe de aquí se actualiza solo.
     st.markdown("**Informe** — parcial o completo, en cualquier momento")
     documento = informe_documento(
         seleccion, tiling, species=nombre,
@@ -822,6 +810,25 @@ def bloque_especie(nombre, transcrito, secuencia, anat, umbrales, config, seeds,
                 width="stretch",
             )
             st.caption(entregable["nombre"])
+
+    # ── AQUI TERMINA EL PRIMER TRAMO (EL PANEL): candidatos + informe. Lo de abajo, tras
+    #    «Seguir», es cerrar frentes ──────────────────────────────────────────────
+    #
+    # La lista de candidatos venia seguida de todo lo demas, asi que se leia como el
+    # resultado. No lo es: es la mitad del camino, y la segunda mitad es la que decide
+    # cuales sobreviven.
+    st.divider()
+    st.info(CANDIDATES_ARE_NOT_THE_END)
+    if st.button(BUTTON_CONTINUE, type="primary", key=f"seguir_{nombre}"):
+        st.session_state[f"tramo2_{nombre}"] = True
+    if not st.session_state.get(f"tramo2_{nombre}"):
+        return {}
+
+    _tarjetas_de_comprobacion(corrida, nombre, almacenes)
+
+    # (El informe ya se ofreció ARRIBA, en el panel, con los candidatos: es lo que se
+    # viene a buscar y no tiene que esperar a cerrar frentes. Ver el bloque del informe
+    # al final del primer tramo.)
 
     # LO GUARDADO SE RELEE. `load_stores` estaba importado y no se llamaba desde ningún
     # sitio: al reabrir un proyecto volvía la selección y **los cuatro frentes salían de
