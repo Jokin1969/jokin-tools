@@ -440,46 +440,83 @@ def anatomia(sequence: str, etiqueta: str, genbank_file):
     )
 
 
-def panel_umbrales() -> tuple[Thresholds, SelectionConfig, int]:
-    st.sidebar.header("Umbrales")
-    st.sidebar.caption(
-        "Cada control trae su valor por defecto, que es el verificado del proyecto."
-    )
-    gc_min = st.sidebar.number_input(
-        f"GC mínimo (por defecto: {DEFAULT_THRESHOLDS.gc_min})",
-        0.0, 1.0, DEFAULT_THRESHOLDS.gc_min, step=0.01,
-    )
-    gc_max = st.sidebar.number_input(
-        f"GC máximo (por defecto: {DEFAULT_THRESHOLDS.gc_max})",
-        0.0, 1.0, DEFAULT_THRESHOLDS.gc_max, step=0.01,
-    )
-    homopolimero = st.sidebar.number_input(
-        f"Homopolímero máximo (por defecto: {DEFAULT_THRESHOLDS.max_homopolymer})",
-        1, 22, DEFAULT_THRESHOLDS.max_homopolymer,
-    )
-    asimetria = st.sidebar.number_input(
-        f"Asimetría mínima, kcal/mol (por defecto: {DEFAULT_THRESHOLDS.min_asymmetry})",
-        -10.0, 10.0, DEFAULT_THRESHOLDS.min_asymmetry, step=0.1,
-    )
-    flanco = st.sidebar.number_input(
-        f"Flanco prohibido alrededor de la señal polyA, nt "
-        f"(por defecto: {DEFAULT_THRESHOLDS.polya_flank})",
-        0, 200, DEFAULT_THRESHOLDS.polya_flank,
-    )
+def panel_umbrales():
+    """TODOS los ajustes avanzados, colapsados en UN expander del sidebar.
 
-    st.sidebar.header("Selección")
-    candidatos = st.sidebar.number_input(
-        f"Candidatos por especie (por defecto: {DEFAULT_CANDIDATES})",
-        1, 100, DEFAULT_CANDIDATES,
-    )
-    espaciado = st.sidebar.number_input(
-        f"Espaciado mínimo entre sitios, nt (por defecto: {DEFAULT_MIN_SPACING})",
-        0, 2000, DEFAULT_MIN_SPACING,
-        help="Se mide entre las posiciones de inicio de los candidatos elegidos.",
-    )
-    bloque = st.sidebar.number_input(
-        "Longitud mínima de bloque conservado, nt (por defecto: 15)", 4, 200, 15
-    )
+    Los valores por defecto son los verificados del proyecto —casi nadie los toca—,
+    así que no deben competir por la primera pantalla con la única decisión que de
+    verdad importa (la especie). Antes estos controles vivían repartidos: unos aquí
+    (umbrales, selección) y otros sueltos en el cuerpo de `main` (accesibilidad,
+    recursos externos), los dos grupos a peso completo en el sidebar. Ahora van juntos
+    y plegados.
+
+    Esto NO mueve ninguna decisión al sidebar: la página sigue sin lógica (regla 6);
+    sólo reagrupa controles que ya existían y devuelve lo mismo que antes (más los
+    cuatro recursos que antes leía `main`). `AppTest` recorre el interior de un
+    expander —comprobado con una sonda—, así que los tests de `app.sidebar.number_input`
+    lo siguen viendo. El campo «gen diana» NO vuelve: las variantes se declaran por
+    especie en `data/diana/variantes.toml`, no se teclean.
+    """
+    with st.sidebar.expander(
+        "⚙ Ajustes avanzados — los valores por defecto ya son los verificados",
+        expanded=False,
+    ):
+        st.caption(
+            "Cada control trae su valor por defecto, que es el verificado del "
+            "proyecto. Normalmente no se tocan."
+        )
+        st.markdown("**Umbrales**")
+        gc_min = st.number_input(
+            f"GC mínimo (por defecto: {DEFAULT_THRESHOLDS.gc_min})",
+            0.0, 1.0, DEFAULT_THRESHOLDS.gc_min, step=0.01,
+        )
+        gc_max = st.number_input(
+            f"GC máximo (por defecto: {DEFAULT_THRESHOLDS.gc_max})",
+            0.0, 1.0, DEFAULT_THRESHOLDS.gc_max, step=0.01,
+        )
+        homopolimero = st.number_input(
+            f"Homopolímero máximo (por defecto: {DEFAULT_THRESHOLDS.max_homopolymer})",
+            1, 22, DEFAULT_THRESHOLDS.max_homopolymer,
+        )
+        asimetria = st.number_input(
+            f"Asimetría mínima, kcal/mol (por defecto: {DEFAULT_THRESHOLDS.min_asymmetry})",
+            -10.0, 10.0, DEFAULT_THRESHOLDS.min_asymmetry, step=0.1,
+        )
+        flanco = st.number_input(
+            f"Flanco prohibido alrededor de la señal polyA, nt "
+            f"(por defecto: {DEFAULT_THRESHOLDS.polya_flank})",
+            0, 200, DEFAULT_THRESHOLDS.polya_flank,
+        )
+
+        st.markdown("**Selección**")
+        candidatos = st.number_input(
+            f"Candidatos por especie (por defecto: {DEFAULT_CANDIDATES})",
+            1, 100, DEFAULT_CANDIDATES,
+        )
+        espaciado = st.number_input(
+            f"Espaciado mínimo entre sitios, nt (por defecto: {DEFAULT_MIN_SPACING})",
+            0, 2000, DEFAULT_MIN_SPACING,
+            help="Se mide entre las posiciones de inicio de los candidatos elegidos.",
+        )
+        bloque = st.number_input(
+            "Longitud mínima de bloque conservado, nt (por defecto: 15)", 4, 200, 15
+        )
+
+        st.markdown("**Otros**")
+        accesibilidad = st.checkbox(
+            "Calcular accesibilidad (lento)",
+            help="Criterio de desempate, nunca filtro. Añade dos plegados por candidato.",
+        )
+
+        st.markdown("**Recursos externos (opcionales)**")
+        seeds_file = st.file_uploader("Tabla de seeds `seed familia`", type=["txt", "tsv"])
+        usar_arranque = st.checkbox(
+            "Usar la lista de arranque de 12 seeds (mecánica, NO filtro real)"
+        )
+        repeats_file = st.file_uploader(
+            "Repeticiones `inicio fin`", type=["txt", "tsv", "bed"]
+        )
+        scaffold_file = st.file_uploader("Andamio (TOML)", type=["toml"])
 
     return (
         Thresholds(
@@ -495,6 +532,11 @@ def panel_umbrales() -> tuple[Thresholds, SelectionConfig, int]:
         # se revisa y lo que se ve dejaban de ser lo mismo.
         default_config(n_candidates=int(candidatos), min_spacing=int(espaciado)),
         int(bloque),
+        accesibilidad,
+        seeds_file,
+        usar_arranque,
+        repeats_file,
+        scaffold_file,
     )
 
 
@@ -2129,7 +2171,11 @@ def main() -> None:
         )
     st.divider()
 
-    umbrales, config, min_bloque = panel_umbrales()
+    # Todos los ajustes avanzados salen de UN solo expander del sidebar (defaults
+    # verificados, normalmente no se tocan). Antes la accesibilidad y los recursos se
+    # leían sueltos más abajo, a peso completo en el sidebar; ahora van juntos y plegados.
+    (umbrales, config, min_bloque, accesibilidad,
+     seeds_file, usar_arranque, repeats_file, scaffold_file) = panel_umbrales()
 
     # ── PASO 0 · ¿RETOMAS ALGO? ─────────────────────────────────────────────────
     #
@@ -2205,23 +2251,9 @@ def main() -> None:
                 st.caption(f"**Como declararla:** {nota['como_declararla']}")
 
 
-    st.sidebar.header("Otros ajustes")
-    # EL CAMPO «GEN DIANA» SE VA (2026-09-04). Pedia teclear UN accession para algo que
-    # `data/diana/variantes.toml` ya declara por especie —y con TODAS sus variantes, y
-    # con procedencia—, asi que eran dos respuestas a la misma pregunta y ganaba la
-    # peor. Sin declaracion, el filtro emite `NO_CIERRA` con el motivo.
-    accesibilidad = st.sidebar.checkbox(
-        "Calcular accesibilidad (lento)",
-        help="Criterio de desempate, nunca filtro. Añade dos plegados por candidato.",
-    )
-
-    st.sidebar.header("Recursos externos (opcionales)")
-    seeds_file = st.sidebar.file_uploader("Tabla de seeds `seed familia`", type=["txt", "tsv"])
-    usar_arranque = st.sidebar.checkbox(
-        "Usar la lista de arranque de 12 seeds (mecánica, NO filtro real)"
-    )
-    repeats_file = st.sidebar.file_uploader("Repeticiones `inicio fin`", type=["txt", "tsv", "bed"])
-    scaffold_file = st.sidebar.file_uploader("Andamio (TOML)", type=["toml"])
+    # (Accesibilidad y recursos externos ya se leyeron arriba, dentro del expander
+    # «Ajustes avanzados» de `panel_umbrales`. El campo «gen diana» no existe a
+    # propósito: las variantes se declaran por especie en `data/diana/variantes.toml`.)
 
     if not nombre_modelo:
         st.info(
