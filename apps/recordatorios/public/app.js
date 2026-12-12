@@ -11,7 +11,7 @@ const TONOS = { personal: 'Muy personal', cercano: 'Cercano', general: 'General'
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dos = (n) => String(n).padStart(2, '0');
 
-const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '', porMes: false }, marcadas: new Set() };
+const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '', porMes: false }, marcadas: new Set(), mesesCerrados: new Set() };
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(API + ruta, {
@@ -280,6 +280,7 @@ async function verPersonas() {
       <input id="p-q" type="search" placeholder="Buscar por nombre o teléfono" value="${esc(f.q)}" style="min-width:220px">
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <button class="btn${f.porMes ? ' primario' : ''}" id="p-meses" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
+      <button class="btn" id="p-plegar" ${f.porMes ? '' : 'hidden'}></button>
       <span class="hueco"></span>
       <button class="btn" data-accion="listas">Listas</button>
       <button class="btn" data-accion="importar">Importar</button>
@@ -310,7 +311,13 @@ async function verPersonas() {
     }));
   });
   $('#p-tono').addEventListener('change', (e) => { f.tono = e.target.value; tablaPersonas(); });
-  $('#p-meses').addEventListener('click', (e) => { f.porMes = !f.porMes; e.target.classList.toggle('primario', f.porMes); tablaPersonas(); });
+  $('#p-meses').addEventListener('click', (e) => { f.porMes = !f.porMes; e.target.classList.toggle('primario', f.porMes); $('#p-plegar').hidden = !f.porMes; tablaPersonas(); });
+  // Pliega todos los meses (quedan solo las cabeceras) o los vuelve a abrir.
+  $('#p-plegar').addEventListener('click', () => {
+    if (estado.mesesCerrados.size) estado.mesesCerrados.clear();
+    else for (let i = 0; i < 13; i++) estado.mesesCerrados.add(i);
+    tablaPersonas();
+  });
   tablaPersonas();
 }
 
@@ -371,7 +378,8 @@ function tablaPersonas() {
       if (!g.length) return '';
       g.sort((a, b) => (a.nac_dia || 0) - (b.nac_dia || 0));
       const rotulo = i < 12 ? MESES[i][0].toUpperCase() + MESES[i].slice(1) : 'Sin fecha de nacimiento';
-      return `<tr class="grupo"><td colspan="10">${rotulo} <span class="apagado">· ${g.length}</span></td></tr>` + g.map(fila).join('');
+      const cerrado = estado.mesesCerrados.has(i);
+      return `<tr class="grupo" data-mes="${i}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${rotulo} <span class="apagado">· ${g.length}</span></td></tr>` + (cerrado ? '' : g.map(fila).join(''));
     }).join('');
   } else cuerpoTabla = filas.map(fila).join('');
   $('#p-tabla').innerHTML = `
@@ -385,6 +393,13 @@ function tablaPersonas() {
         <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
       <tbody>${cuerpoTabla || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
+  const plegar = $('#p-plegar');
+  if (plegar) plegar.textContent = estado.mesesCerrados.size ? 'Desplegar todos' : 'Plegar todos';
+  $$('tr.grupo[data-mes]').forEach((g) => {
+    const cambiar = () => { const i = Number(g.dataset.mes); estado.mesesCerrados.has(i) ? estado.mesesCerrados.delete(i) : estado.mesesCerrados.add(i); tablaPersonas(); };
+    g.addEventListener('click', cambiar);
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cambiar(); } });
+  });
   $$('[data-asa]').forEach((a) => {
     a.addEventListener('dragstart', (e) => {
       const id = Number(a.dataset.asa);
