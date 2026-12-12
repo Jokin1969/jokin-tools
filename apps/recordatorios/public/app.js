@@ -11,7 +11,11 @@ const TONOS = { personal: 'Muy personal', cercano: 'Cercano', general: 'General'
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dos = (n) => String(n).padStart(2, '0');
 
-const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '', porMes: false }, marcadas: new Set(), mesesCerrados: new Set() };
+const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '', grupo: '' }, marcadas: new Set(), gruposCerrados: new Set(), gruposALaVista: [], omitidas: new Set(), verOmitidas: false };
+// Las personas omitidas del listado se recuerdan mientras dure la pestaña del
+// navegador; es solo una ayuda para la vista, no cambia nada de la persona.
+try { JSON.parse(sessionStorage.getItem('rec-omitidas') || '[]').forEach((id) => estado.omitidas.add(Number(id))); } catch (_) { /* sin memoria de sesión */ }
+function guardarOmitidas() { try { sessionStorage.setItem('rec-omitidas', JSON.stringify([...estado.omitidas])); } catch (_) { /* da igual */ } }
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(API + ruta, {
@@ -280,8 +284,9 @@ async function verPersonas() {
     <div class="barra">
       <input id="p-q" type="search" placeholder="Buscar: (ana OR luis) ruiz NOT marta…" title="Busca por nombre, apellidos, correo o teléfono. Varias palabras seguidas (o con AND) tienen que estar todas; con OR basta una; NOT excluye; los paréntesis agrupan." value="${esc(f.q)}" style="min-width:320px">
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <button class="btn${f.porMes ? ' primario' : ''}" id="p-meses" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
-      <button class="btn" id="p-plegar" ${f.porMes ? '' : 'hidden'}></button>
+      <button class="btn${f.grupo === 'mes' ? ' primario' : ''}" data-grupo="mes" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
+      <button class="btn${f.grupo === 'lista' ? ' primario' : ''}" data-grupo="lista" title="Agrupa el listado por listas; quien está en varias sale en cada una">Agrupar por listas</button>
+      <button class="btn" id="p-plegar" ${f.grupo ? '' : 'hidden'}></button>
       <span class="hueco"></span>
       <button class="btn" data-accion="listas">Listas</button>
       <button class="btn" data-accion="importar">Importar</button>
@@ -312,11 +317,17 @@ async function verPersonas() {
     }));
   });
   $('#p-tono').addEventListener('change', (e) => { f.tono = e.target.value; tablaPersonas(); });
-  $('#p-meses').addEventListener('click', (e) => { f.porMes = !f.porMes; e.target.classList.toggle('primario', f.porMes); $('#p-plegar').hidden = !f.porMes; tablaPersonas(); });
-  // Pliega todos los meses (quedan solo las cabeceras) o los vuelve a abrir.
+  $$('[data-grupo]').forEach((boton) => boton.addEventListener('click', () => {
+    f.grupo = f.grupo === boton.dataset.grupo ? '' : boton.dataset.grupo;
+    $$('[data-grupo]').forEach((x) => x.classList.toggle('primario', x.dataset.grupo === f.grupo));
+    $('#p-plegar').hidden = !f.grupo;
+    tablaPersonas();
+  }));
+  // Pliega todos los grupos a la vista (quedan solo las cabeceras) o los vuelve a abrir.
   $('#p-plegar').addEventListener('click', () => {
-    if (estado.mesesCerrados.size) estado.mesesCerrados.clear();
-    else for (let i = 0; i < 13; i++) estado.mesesCerrados.add(i);
+    const claves = estado.gruposALaVista;
+    if (claves.some((k) => estado.gruposCerrados.has(k))) claves.forEach((k) => estado.gruposCerrados.delete(k));
+    else claves.forEach((k) => estado.gruposCerrados.add(k));
     tablaPersonas();
   });
   tablaPersonas();
@@ -389,6 +400,7 @@ function personasFiltradas() {
     if (f.lista === 'ninguna') { if (p.listas.length) return false; }
     else if (f.lista && !p.listas.includes(Number(f.lista))) return false;
     if (f.tono && p.tono !== f.tono) return false;
+    if (estado.omitidas.has(p.id) && !estado.verOmitidas) return false;
     return cumpleBusqueda(p, arbol);
   });
 }
@@ -397,6 +409,8 @@ function personasFiltradas() {
 const decada = (edad) => (edad && edad % 10 === 0 ? ` <span class="pastilla decada" title="Cumple una década redonda: quizá quieras decirlo en el mensaje">🎉 cambia de década: ${edad}</span>` : '');
 const ICONO_ASA = '<svg viewBox="0 0 16 24" width="12" height="18" fill="currentColor"><circle cx="4" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 let arrastradas = [];   // ids de las personas que se están arrastrando ahora
+const ICONO_OJO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.5 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
 const ICONO_LAPIZ = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const ICONO_PAPELERA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
 
@@ -417,7 +431,7 @@ function tablaPersonas() {
     const nombres = p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean);
     return nombres.length ? ` <span class="en-lista" title="Ya está en: ${esc(nombres.join(', '))}" aria-label="Ya está en: ${esc(nombres.join(', '))}">✓</span>` : '';
   };
-  const fila = (p) => `<tr class=""${p.no_escribir ? 'no-escribir' : ''}">
+  const fila = (p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}${estado.omitidas.has(p.id) ? ' omitida' : ''}">
         <td class="col-asa"><span class="asa" draggable="true" data-asa="${p.id}" title="Arrastra hasta la tarjeta de una lista">${ICONO_ASA}</span><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
         <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}
             ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
@@ -428,23 +442,40 @@ function tablaPersonas() {
         <td>${selTono(p)}</td>
         <td>${nombresListas(p)}</td>
         <td>${p.cumples ? `<button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0">${p.cumples} ${p.cumples === 1 ? 'vez' : 'veces'}</button>` : '<span class="apagado">nunca</span>'}${p.veces > p.cumples ? `<br><span class="apagado" style="font-size:12.5px">${p.veces} mensajes en total</span>` : ''}</td>
-        <td class="acc"><button class="icono" data-accion="persona" data-id="${p.id}" title="Editar" aria-label="Editar a ${esc(nombreDe(p))}">${ICONO_LAPIZ}</button><button class="icono rojo" data-accion="borrarPersona" data-id="${p.id}" title="Borrar definitivamente" aria-label="Borrar a ${esc(nombreDe(p))}">${ICONO_PAPELERA}</button></td>
+        <td class="acc"><button class="icono${estado.omitidas.has(p.id) ? ' gris' : ''}" data-omitir="${p.id}" title="${estado.omitidas.has(p.id) ? 'Recuperar para el listado' : 'Omitir del listado por ahora'}" aria-label="${estado.omitidas.has(p.id) ? 'Recuperar a' : 'Omitir a'} ${esc(nombreDe(p))}">${estado.omitidas.has(p.id) ? ICONO_OJO_TACHADO : ICONO_OJO}</button><button class="icono" data-accion="persona" data-id="${p.id}" title="Editar" aria-label="Editar a ${esc(nombreDe(p))}">${ICONO_LAPIZ}</button><button class="icono rojo" data-accion="borrarPersona" data-id="${p.id}" title="Borrar definitivamente" aria-label="Borrar a ${esc(nombreDe(p))}">${ICONO_PAPELERA}</button></td>
       </tr>`;
+  // Grupos del listado: por mes de cumpleaños o por lista. Cada uno lleva una
+  // clave ('m3', 'l12'…) con la que se recuerda si está plegado.
+  let grupos = null;
+  if (estado.filtro.grupo === 'mes') {
+    // Dentro de cada mes, por el día; quien no tiene fecha, al final.
+    grupos = Array.from({ length: 13 }, (_, i) => ({ clave: `m${i}`, rotulo: i < 12 ? MESES[i][0].toUpperCase() + MESES[i].slice(1) : 'Sin fecha de nacimiento', gente: [] }));
+    for (const p of filas) grupos[p.nac_mes ? p.nac_mes - 1 : 12].gente.push(p);
+    grupos.forEach((g) => g.gente.sort((a, b) => (a.nac_dia || 0) - (b.nac_dia || 0)));
+  } else if (estado.filtro.grupo === 'lista') {
+    // Quien está en varias listas sale en cada una; quien en ninguna, al final.
+    grupos = estado.listas.map((l) => ({ clave: `l${l.id}`, rotulo: esc(l.nombre), gente: filas.filter((p) => p.listas.includes(l.id)) }));
+    grupos.push({ clave: 'l0', rotulo: 'Sin lista', gente: filas.filter((p) => !p.listas.length) });
+  }
   let cuerpoTabla;
-  if (estado.filtro.porMes) {
-    // Por el mes del cumpleaños y, dentro, por el día; quien no tiene fecha, al final.
-    const grupos = Array.from({ length: 13 }, () => []);
-    for (const p of filas) grupos[p.nac_mes ? p.nac_mes - 1 : 12].push(p);
-    cuerpoTabla = grupos.map((g, i) => {
-      if (!g.length) return '';
-      g.sort((a, b) => (a.nac_dia || 0) - (b.nac_dia || 0));
-      const rotulo = i < 12 ? MESES[i][0].toUpperCase() + MESES[i].slice(1) : 'Sin fecha de nacimiento';
-      const cerrado = estado.mesesCerrados.has(i);
-      return `<tr class="grupo" data-mes="${i}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${rotulo} <span class="apagado">· ${g.length}</span></td></tr>` + (cerrado ? '' : g.map(fila).join(''));
+  if (grupos) {
+    grupos = grupos.filter((g) => g.gente.length);
+    estado.gruposALaVista = grupos.map((g) => g.clave);
+    cuerpoTabla = grupos.map((g) => {
+      const cerrado = estado.gruposCerrados.has(g.clave);
+      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
     }).join('');
-  } else cuerpoTabla = filas.map(fila).join('');
+  } else { estado.gruposALaVista = []; cuerpoTabla = filas.map(fila).join(''); }
+  // Solo cuentan las omitidas que siguen existiendo.
+  const vivas = new Set(estado.personas.map((p) => p.id));
+  for (const id of [...estado.omitidas]) if (!vivas.has(id)) estado.omitidas.delete(id);
+  const nOmitidas = estado.omitidas.size;
+  if (!nOmitidas) estado.verOmitidas = false;
   $('#p-tabla').innerHTML = `
     <div class="barra"><span class="apagado">${filas.length} de ${estado.personas.length} personas</span>
+      ${nOmitidas ? `<span class="pastilla ambar">${nOmitidas} ${nOmitidas === 1 ? 'omitida' : 'omitidas'}</span>
+        <button class="btn enlace" id="p-ver-omitidas">${estado.verOmitidas ? 'Esconderlas' : 'Verlas'}</button>
+        <button class="btn enlace" id="p-recuperar">Recuperar todas</button>` : ''}
       ${marcadas.size ? `<span class="hueco"></span><span>${marcadas.size} marcadas:</span>
         <select id="p-a-lista"><option value="">Elegir lista…</option>${estado.listas.map((l) => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select>
         <button class="btn" data-accion="meter">Añadir a la lista</button><button class="btn" data-accion="sacar">Quitar de la lista</button>` : ''}
@@ -454,10 +485,18 @@ function tablaPersonas() {
         <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
       <tbody>${cuerpoTabla || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
+  $$('[data-omitir]').forEach((o) => o.addEventListener('click', () => {
+    const id = Number(o.dataset.omitir);
+    estado.omitidas.has(id) ? estado.omitidas.delete(id) : estado.omitidas.add(id);
+    estado.marcadas.delete(id);
+    guardarOmitidas(); tablaPersonas();
+  }));
+  if ($('#p-ver-omitidas')) $('#p-ver-omitidas').onclick = () => { estado.verOmitidas = !estado.verOmitidas; tablaPersonas(); };
+  if ($('#p-recuperar')) $('#p-recuperar').onclick = () => { estado.omitidas.clear(); guardarOmitidas(); tablaPersonas(); };
   const plegar = $('#p-plegar');
-  if (plegar) plegar.textContent = estado.mesesCerrados.size ? 'Desplegar todos' : 'Plegar todos';
-  $$('tr.grupo[data-mes]').forEach((g) => {
-    const cambiar = () => { const i = Number(g.dataset.mes); estado.mesesCerrados.has(i) ? estado.mesesCerrados.delete(i) : estado.mesesCerrados.add(i); tablaPersonas(); };
+  if (plegar) plegar.textContent = estado.gruposALaVista.some((k) => estado.gruposCerrados.has(k)) ? 'Desplegar todos' : 'Plegar todos';
+  $$('tr.grupo[data-clave]').forEach((g) => {
+    const cambiar = () => { const k = g.dataset.clave; estado.gruposCerrados.has(k) ? estado.gruposCerrados.delete(k) : estado.gruposCerrados.add(k); tablaPersonas(); };
     g.addEventListener('click', cambiar);
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cambiar(); } });
   });

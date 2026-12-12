@@ -155,9 +155,12 @@ th:last-child { background: #F7F2E8; }
 .fila input[type=checkbox], .fila input[type=radio] { width: auto; }
 label.casilla { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-family: inherit; font-size: 15px; color: var(--texto); cursor: pointer; }
 label.casilla input { width: auto; margin: 0; }
-tr.grupo[data-mes] { cursor: pointer; }
-tr.grupo[data-mes]:hover td { background: #CFE2F3; }
+tr.grupo[data-clave] { cursor: pointer; }
+tr.grupo[data-clave]:hover td { background: #CFE2F3; }
 tr.grupo .flecha { display: inline-block; width: 18px; }
 .btn[hidden] { display: none; }
 .en-lista { display: inline-block; width: 18px; height: 18px; line-height: 18px; margin-left: 6px; border-radius: 50%; background: #2E8B57; color: #fff; font-size: 12px; font-weight: 700; text-align: center; vertical-align: middle; cursor: help; }
 .tarjeta-lista.sin-lista .num { color: var(--ambar); }
+.icono.gris { color: #8A8170; }
+tr.omitida td { background: #F3EFE6; }
+tr.omitida td:not(.acc) { opacity: .55; }
