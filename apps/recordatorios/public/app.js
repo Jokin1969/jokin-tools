@@ -321,10 +321,12 @@ async function verPersonas() {
     </div>
     ${estado.listas.length ? `<p class="apagado pista">Para llenar una lista, arrastra a una persona por los seis puntitos <span class="asa-muestra">${ICONO_ASA}</span> y suéltala sobre la tarjeta. Si hay varias marcadas, van todas juntas.</p>` : ''}
     <div class="barra">
-      <input id="p-q" type="search" placeholder="Buscar: (ana OR luis) ruiz NOT marta…" title="Busca por nombre, apellidos, correo o teléfono. Varias palabras seguidas (o con AND) tienen que estar todas; con OR basta una; NOT excluye; los paréntesis agrupan." value="${esc(f.q)}" style="min-width:320px">
+      <input id="p-q" type="search" placeholder="Buscar: (ana OR luis) ruiz NOT marta…" title="Busca por nombre, apellidos, correo o teléfono. Varias palabras seguidas (o con AND) tienen que estar todas; con OR basta una; NOT excluye; los paréntesis agrupan." value="${esc(f.q)}" style="min-width:230px;flex:1 1 230px;max-width:340px">
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <button class="btn${f.grupo === 'mes' ? ' primario' : ''}" data-grupo="mes" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
-      <button class="btn${f.grupo === 'lista' ? ' primario' : ''}" data-grupo="lista" title="Agrupa el listado por listas; quien está en varias sale en cada una">Agrupar por listas</button>
+      <span class="agrupar"><span class="apagado">Agrupar por</span><button class="btn${f.grupo === 'mes' ? ' primario' : ''}" data-grupo="mes" title="Agrupa el listado por el mes del cumpleaños">meses</button>
+      <button class="btn${f.grupo === 'lista' ? ' primario' : ''}" data-grupo="lista" title="Agrupa el listado por listas; quien está en varias sale en cada una">listas</button>
+      <button class="btn${f.grupo === 'nombre' ? ' primario' : ''}" data-grupo="nombre" title="Agrupa el listado por la inicial del nombre">nombre</button>
+      <button class="btn${f.grupo === 'apellido' ? ' primario' : ''}" data-grupo="apellido" title="Agrupa el listado por la inicial del primer apellido">apellido</button></span>
       <button class="btn colapsar" id="p-plegar" title="Deja solo las cabeceras, todas juntas, o las vuelve a abrir" ${f.grupo ? '' : 'hidden'}></button>
       <span class="hueco"></span>
       <button class="btn" data-accion="listas">Listas</button>
@@ -507,6 +509,28 @@ function tablaPersonas() {
     // Quien está en varias listas sale en cada una; quien en ninguna, al final.
     grupos = estado.listas.map((l) => ({ clave: `l${l.id}`, color: colorLista(l.id), rotulo: esc(l.nombre), gente: filas.filter((p) => p.listas.includes(l.id)) }));
     grupos.push({ clave: 'l0', rotulo: 'Sin lista', gente: filas.filter((p) => !p.listas.length) });
+  } else if (estado.filtro.grupo === 'nombre' || estado.filtro.grupo === 'apellido') {
+    // Por la inicial, sin tildes (Ángela va a la A) y con la Ñ como letra propia.
+    const porApellido = estado.filtro.grupo === 'apellido';
+    const orden = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
+    const inicial = (texto) => {
+      const c = String(texto || '').trim().charAt(0).toUpperCase();
+      if (!c) return '';
+      if (c === 'Ñ') return 'Ñ';
+      const sinTilde = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return /[A-Z]/.test(sinTilde) ? sinTilde : '#';
+    };
+    const sinLetra = porApellido ? 'Sin apellido' : 'Sin nombre';
+    const porLetra = new Map();
+    for (const p of filas) {
+      const letra = inicial(porApellido ? p.apellidos : p.nombre);
+      if (!porLetra.has(letra)) porLetra.set(letra, []);
+      porLetra.get(letra).push(p);
+    }
+    const peso = (l) => (l === '' ? 2 : l === '#' ? 1 : 0);
+    grupos = [...porLetra.keys()].sort((a, b) => peso(a) - peso(b) || orden.compare(a, b))
+      .map((l) => ({ clave: `${porApellido ? 'a' : 'n'}${l || '-'}`, rotulo: l === '' ? sinLetra : l === '#' ? 'Otros' : l, gente: porLetra.get(l) }));
+    if (porApellido) grupos.forEach((g) => g.gente.sort((a, b) => orden.compare(a.apellidos || '', b.apellidos || '') || orden.compare(a.nombre, b.nombre)));
   }
   let cuerpoTabla;
   if (grupos) {
