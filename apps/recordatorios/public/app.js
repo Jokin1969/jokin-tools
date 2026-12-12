@@ -70,6 +70,12 @@ function bandera(pais) {
   const emoji = String.fromCodePoint(...[...pais.iso].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65));
   return ` <span class="bandera" title="${esc(pais.nombre)} (+${esc(pais.prefijo)})">${emoji}</span>`;
 }
+// Cada lista lleva un color suave fijo: el que le toca por orden de creación.
+const N_COLORES = 10;
+const colorLista = (id) => {
+  const orden = estado.listas.map((l) => l.id).sort((a, b) => a - b).indexOf(Number(id));
+  return orden < 0 ? '' : ` color-lista c${orden % N_COLORES}`;
+};
 const pastillaTono = (t) => `<span class="pastilla ${esc(t)}">${TONOS[t] || esc(t)}</span>`;
 
 // ─── Navegación ──────────────────────────────────────────────────────────────
@@ -309,7 +315,7 @@ async function verPersonas() {
     <div class="fijo" id="p-fijo">
     <div class="listas-tarjetas" id="p-listas">
       <button class="tarjeta-lista${f.lista ? '' : ' activa'}" data-ver-lista=""><span class="num">${estado.personas.length}</span><span class="rot">Todas</span></button>
-      ${estado.listas.map((l) => `<button class="tarjeta-lista${String(l.id) === f.lista ? ' activa' : ''}" data-ver-lista="${l.id}" data-soltar="${l.id}" title="Pulsa para ver solo esta lista. Arrastra personas aquí para meterlas."><span class="num">${l.personas}</span><span class="rot">${esc(l.nombre)}</span></button>`).join('')}
+      ${estado.listas.map((l) => `<button class="tarjeta-lista${colorLista(l.id)}${String(l.id) === f.lista ? ' activa' : ''}" data-ver-lista="${l.id}" data-soltar="${l.id}" title="Pulsa para ver solo esta lista. Arrastra personas aquí para meterlas."><span class="num">${l.personas}</span><span class="rot">${esc(l.nombre)}</span></button>`).join('')}
       ${estado.listas.length ? `<button class="tarjeta-lista sin-lista${f.lista === 'ninguna' ? ' activa' : ''}" data-ver-lista="ninguna" title="Personas que todavía no están en ninguna lista"><span class="num">${estado.personas.filter((p) => !p.listas.length).length}</span><span class="rot">Sin lista</span></button>` : ''}
       <button class="tarjeta-lista nueva" data-accion="listas" title="Crear, renombrar o borrar listas"><span class="num">+</span><span class="rot">Nueva lista</span></button>
     </div>
@@ -472,7 +478,7 @@ function tablaPersonas() {
   const filas = personasFiltradas();
   const marcadas = estado.marcadas;
   const selTono = (p) => `<select data-tono="${p.id}">${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${p.tono === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
-  const nombresListas = (p) => p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean).map((n) => `<span class="pastilla">${esc(n)}</span>`).join(' ');
+  const nombresListas = (p) => p.listas.map((id) => estado.listas.find((l) => l.id === id)).filter(Boolean).map((l) => `<span class="pastilla${colorLista(l.id)}">${esc(l.nombre)}</span>`).join(' ');
   const enLista = (p) => {
     const nombres = p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean);
     return nombres.length ? ` <span class="en-lista" title="Ya está en: ${esc(nombres.join(', '))}" aria-label="Ya está en: ${esc(nombres.join(', '))}">✓</span>` : '';
@@ -499,7 +505,7 @@ function tablaPersonas() {
     grupos.forEach((g) => g.gente.sort((a, b) => (a.nac_dia || 0) - (b.nac_dia || 0)));
   } else if (estado.filtro.grupo === 'lista') {
     // Quien está en varias listas sale en cada una; quien en ninguna, al final.
-    grupos = estado.listas.map((l) => ({ clave: `l${l.id}`, rotulo: esc(l.nombre), gente: filas.filter((p) => p.listas.includes(l.id)) }));
+    grupos = estado.listas.map((l) => ({ clave: `l${l.id}`, color: colorLista(l.id), rotulo: esc(l.nombre), gente: filas.filter((p) => p.listas.includes(l.id)) }));
     grupos.push({ clave: 'l0', rotulo: 'Sin lista', gente: filas.filter((p) => !p.listas.length) });
   }
   let cuerpoTabla;
@@ -508,7 +514,7 @@ function tablaPersonas() {
     estado.gruposALaVista = grupos.map((g) => g.clave);
     cuerpoTabla = grupos.map((g) => {
       const cerrado = estado.gruposCerrados.has(g.clave);
-      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="9"><input type="checkbox" data-marca-grupo="${g.clave}" ${g.gente.every((p) => marcadas.has(p.id)) ? 'checked' : ''} title="Marcar o desmarcar a todo este bloque" aria-label="Marcar a todo el bloque ${g.rotulo}"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}${g.gente.some((p) => marcadas.has(p.id)) ? ` · ${g.gente.filter((p) => marcadas.has(p.id)).length} con marca` : ''}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
+      return `<tr class="grupo${g.color || ''}" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="9"><input type="checkbox" data-marca-grupo="${g.clave}" ${g.gente.every((p) => marcadas.has(p.id)) ? 'checked' : ''} title="Marcar o desmarcar a todo este bloque" aria-label="Marcar a todo el bloque ${g.rotulo}"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}${g.gente.some((p) => marcadas.has(p.id)) ? ` · ${g.gente.filter((p) => marcadas.has(p.id)).length} con marca` : ''}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
     }).join('');
   } else { estado.gruposALaVista = []; cuerpoTabla = filas.map(fila).join(''); }
   // Solo cuentan las omitidas que siguen existiendo.
@@ -746,7 +752,7 @@ function ventanaListas() {
     const caja = abrirModal(`
       <h3>Listas</h3>
       <p class="apagado">Una lista es un grupo de personas al que se dirige una ocasión: «Año Nuevo», «Familia»…</p>
-      <ul class="lista-dest">${estado.listas.map((l) => `<li><span class="quien"><b>${esc(l.nombre)}</b> <span class="apagado">· ${l.personas} personas</span></span>
+      <ul class="lista-dest">${estado.listas.map((l) => `<li><span class="quien"><span class="pastilla${colorLista(l.id)}">${esc(l.nombre)}</span> <span class="apagado">· ${l.personas} personas</span></span>
         <button class="btn enlace" data-renombrar="${l.id}">Renombrar</button><button class="btn enlace peligro" data-borrar="${l.id}">Borrar</button></li>`).join('') || '<li class="apagado">Todavía no hay listas.</li>'}</ul>
       <div class="fila" style="margin-top:12px"><div><input id="l-nombre" placeholder="Nombre de la lista nueva"></div><button class="btn primario" id="l-crear">Crear</button></div>
       <div class="modal-pie"><button class="btn" id="l-cerrar">Cerrar</button></div>`);
