@@ -47,7 +47,7 @@ router.get('/enviar/:testigo', limiteDelBoton, (req, res) => {
   const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(persona.nac_anio, t.anio) : null;
   const m = S.mensajePara(ocasion, persona);
   const texto = m ? L.resolverFrase(m.texto, persona, edad) : '';
-  const enlace = L.enlaceWa(persona.telefono, texto, d.ajuste(uid, 'prefijo', '34'));
+  const enlace = L.enlaceWa(S.telefonoDe(persona), texto, d.ajuste(uid, 'prefijo', '34'));
   if (!enlace) return res.status(409).send(pagina('Sin teléfono', '<h2>No tiene un teléfono válido</h2><p>Corrígelo en Recordatorios.</p>'));
   d.apuntarEnvio(ocasion.id, persona.id, t.anio, 'whatsapp', texto, m ? m.titulo : '');
   res.redirect(303, enlace);
@@ -131,7 +131,7 @@ router.post('/api/envios', envolver((req, res, uid) => {
   const canal = ['whatsapp', 'correo', 'otro'].includes(b.canal) ? b.canal : 'whatsapp';
   const mensaje = texto(b.texto, 4000);
   const nuevo = d.apuntarEnvio(ocasion.id, persona.id, anio, canal, mensaje, texto(b.mensaje, 120));
-  const wa = canal === 'whatsapp' ? L.enlaceWa(persona.telefono, mensaje, d.ajuste(uid, 'prefijo', '34')) : null;
+  const wa = canal === 'whatsapp' ? L.enlaceWa(S.telefonoDe(persona), mensaje, d.ajuste(uid, 'prefijo', '34')) : null;
   res.json({ ok: true, nuevo, wa });
 }));
 router.delete('/api/envios/:ocasion/:persona/:anio', envolver((req, res, uid) => {
@@ -168,7 +168,12 @@ function limpiarPersona(uid, b) {
   const motivo = texto(b.motivo, 300);
   if (noEscribir && !motivo) throw fallo(400, 'Para «no escribirle» hace falta el motivo: dentro de un año nadie se acordará de por qué.');
   const listas = Array.isArray(b.listas) ? b.listas.map(Number).filter(Number.isInteger) : undefined;
+  // Escribirle a través de otra persona pide, como mínimo, su nombre y su teléfono.
+  const via = { via_nombre: texto(b.via_nombre, 80), via_relacion: texto(b.via_relacion, 80), via_telefono: L.telefonoBonito(texto(b.via_telefono, 40), d.ajuste(uid, 'prefijo', '34')) };
+  if ((via.via_nombre || via.via_relacion) && !via.via_telefono) throw fallo(400, 'Para escribirle a través de otra persona falta el teléfono de esa persona.');
+  if (via.via_telefono && !via.via_nombre) throw fallo(400, 'Falta el nombre de la persona a la que se le escribe para que se lo transmita.');
   return {
+    ...via,
     nombre, apellidos: texto(b.apellidos, 120), telefono: L.telefonoBonito(texto(b.telefono, 40), d.ajuste(uid, 'prefijo', '34')), email: texto(b.email, 160),
     nac_dia: nac.dia, nac_mes: nac.mes, nac_anio: nac.anio,
     genero: ['f', 'm'].includes(b.genero) ? b.genero : null,
@@ -287,7 +292,7 @@ router.delete('/api/ocasiones/:id', envolver((req, res, uid) => { d.borrarOcasio
 function limpiarMensaje(b) {
   const titulo = texto(b.titulo, 80), cuerpo = texto(b.texto, 4000);
   if (!titulo || !cuerpo) throw fallo(400, 'El mensaje necesita título y texto.');
-  return { titulo, texto: cuerpo, tono: S.TONOS.includes(b.tono) ? b.tono : 'general', por_defecto: b.por_defecto ? 1 : 0 };
+  return { titulo, texto: cuerpo, tono: S.TONOS.includes(b.tono) ? b.tono : 'general', por_defecto: b.por_defecto ? 1 : 0, via: b.via ? 1 : 0 };
 }
 router.post('/api/ocasiones/:id/mensajes', envolver((req, res, uid) => {
   const o = ocasionDe(uid, req.params.id);

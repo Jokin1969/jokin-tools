@@ -55,7 +55,9 @@ test('al entrar existe la ocasión de cumpleaños con un mensaje por tono', asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.length, 1);
   assert.equal(r.body[0].tipo, 'cumple');
-  assert.deepEqual(r.body[0].mensajes.map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  assert.deepEqual(r.body[0].mensajes.filter((m) => !m.via).map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  // …y uno más «para transmitir», para quien recibe el mensaje a través de otra persona.
+  assert.equal(r.body[0].mensajes.filter((m) => m.via).length, 1);
   assert.ok(r.body[0].mensajes.every((m) => m.por_defecto));
 });
 
@@ -199,4 +201,31 @@ test('los teléfonos se guardan con su prefijo y cada persona dice su país', as
   assert.equal((await call('GET', `${R}/`, { user: B })).status, 200);
   const otra = (await j(await call('GET', `${R}/api/personas`, { user: B }))).body.find((p) => p.id === nora.id);
   assert.equal(otra.telefono, '+34 699 88 87 77');
+});
+
+test('a un menor se le escribe a través de otra persona: otro teléfono y otro mensaje', async () => {
+  const U2 = makeUser(store, 'via.rutas@test.com');
+  U2.cookie = `jt_sid=${store.createSession(U2.id).sid}`;
+  const oc = (await j(await call('GET', `${R}/api/ocasiones`, { user: U2 }))).body[0];
+  // Sin teléfono del intermediario, o sin su nombre, no se guarda.
+  const datos = { nombre: 'Leo', apellidos: 'Ruiz', nacimiento: '31/12/2015', genero: 'm' };
+  assert.equal((await call('POST', `${R}/api/personas`, { user: U2, body: { ...datos, via_nombre: 'Marta' } })).status, 400);
+  assert.equal((await call('POST', `${R}/api/personas`, { user: U2, body: { ...datos, via_telefono: '622333444' } })).status, 400);
+  const alta = await j(await call('POST', `${R}/api/personas`, { user: U2, body: { ...datos, via_nombre: 'Marta', via_relacion: 'su madre', via_telefono: '622333444' } }));
+  assert.equal(alta.status, 201);
+
+  const anio = L.ahoraEnMadrid().anio;
+  const t = (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U2 }))).body;
+  const leo = t.destinatarios.find((x) => x.id === alta.body.id);
+  assert.deepEqual(leo.via, { nombre: 'Marta', relacion: 'su madre' });
+  assert.equal(leo.wa, '34622333444');
+  assert.equal(leo.tieneWhatsapp, true);
+  assert.match(leo.texto, /^¡Hola, Marta! Hoy es el cumpleaños de Leo\./);
+  assert.ok(oc.mensajes.find((m) => m.id === leo.mensaje_id).via);
+
+  // El WhatsApp sale hacia el teléfono de la madre, y consta felicitado Leo.
+  const e = await j(await call('POST', `${R}/api/envios`, { user: U2, body: { ocasion_id: oc.id, persona_id: leo.id, anio, texto: leo.texto } }));
+  assert.match(e.body.wa, /^https:\/\/wa\.me\/34622333444\?text=/);
+  const h = (await j(await call('GET', `${R}/api/personas/${leo.id}/historial`, { user: U2 }))).body;
+  assert.equal(h.length, 1);
 });

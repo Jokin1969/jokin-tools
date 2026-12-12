@@ -175,3 +175,8 @@ tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; curs
 .felicitada.no { background: #F3EFE6; color: var(--apagado); }
 .btn.colapsar { border-color: var(--azul); color: var(--azul); font-weight: 600; }
 .btn.colapsar:hover { background: #DDEBF7; }
+.pastilla.azul { background: #DDEBF7; color: var(--azul-osc); }
+.nota-previa.via { background: #DDEBF7; border-color: var(--azul); }
+.via-bloque { margin-top: 14px; border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px; background: #FAF7F0; }
+.via-bloque summary { cursor: pointer; font-weight: 600; }
+.via-bloque[open] summary { margin-bottom: 4px; }

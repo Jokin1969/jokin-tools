@@ -8,6 +8,7 @@ useTempDb();
 const store = require('../apps/auth/store');
 const d = require('../apps/recordatorios/db');
 const S = require('../apps/recordatorios/servicio');
+const L = require('../apps/recordatorios/logica');
 const T = require('../apps/recordatorios/testigo');
 const { revisar } = require('../apps/recordatorios/cron');
 const { construir } = require('../apps/recordatorios/correo');
@@ -128,4 +129,24 @@ test('el listado ordena sin que las tildes manden a nadie al final', () => {
   }
   assert.deepStrictEqual(d.personas(uid).map((p) => `${p.nombre} ${p.apellidos}`.trim()),
     ['ana Álvarez', 'Ana Ruiz', 'Ángela', 'Óscar', 'Pedro', 'Zoe']);
+});
+
+test('el mensaje por defecto distingue a quien se le escribe a través de otra persona', () => {
+  const uid = makeUser(store, 'via.rec@test.com').id;
+  d.asegurarUsuario(uid);
+  const o = d.ocasiones(uid).find((x) => x.tipo === 'cumple');
+  const directo = { ...base, nombre: 'Ana', tono: 'personal' };
+  const menor = { ...base, nombre: 'Leo', tono: 'personal', via_nombre: 'Marta', via_telefono: '622333444' };
+  assert.strictEqual(S.mensajePara(o, directo).via, 0);
+  assert.strictEqual(S.mensajePara(o, directo).tono, 'personal');
+  assert.strictEqual(S.mensajePara(o, menor).via, 1);
+  assert.strictEqual(S.telefonoDe(menor), '622333444');
+  assert.strictEqual(S.telefonoDe({ ...directo, telefono: '600111222' }), '600111222');
+  // Un «para transmitir» nuevo de su tono pasa a ser el suyo, sin tocar los directos.
+  d.guardarMensaje(o.id, { titulo: 'A la familia', texto: 'Hola, #destinatario#: un beso a #nombre#, que cumple #edad#.', tono: 'personal', por_defecto: 1, via: 1 });
+  const o2 = d.ocasiones(uid).find((x) => x.tipo === 'cumple');
+  assert.strictEqual(S.mensajePara(o2, menor).titulo, 'A la familia');
+  assert.strictEqual(S.mensajePara(o2, directo).via, 0);
+  assert.strictEqual(L.resolverFrase(S.mensajePara(o2, menor).texto, menor, 11), 'Hola, Marta: un beso a Leo, que cumple 11.');
+  assert.ok(o2.mensajes.filter((m) => !m.via).every((m) => m.por_defecto));
 });

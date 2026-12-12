@@ -8,8 +8,16 @@ const TONOS = ['personal', 'cercano', 'general'];
 
 // El mensaje que le toca por defecto: el de su tono; si la ocasión no tiene
 // ninguno de ese tono, el general; y si no, el primero que haya.
+// A quien se le escribe a través de otra persona le tocan los mensajes «para
+// transmitir», y a los demás los directos; solo si no hubiera ninguno de los
+// suyos se echa mano de los otros.
+const porOtro = (p) => !!String((p && p.via_telefono) || '').trim();
+// El teléfono al que de verdad se manda el WhatsApp.
+const telefonoDe = (p) => (porOtro(p) ? p.via_telefono : p.telefono);
 function mensajePara(ocasion, persona) {
-  const ms = ocasion.mensajes || [];
+  const todos = ocasion.mensajes || [];
+  const suyos = todos.filter((m) => !!m.via === porOtro(persona));
+  const ms = suyos.length ? suyos : todos;
   const de = (tono) => ms.find((m) => m.tono === tono && m.por_defecto) || ms.find((m) => m.tono === tono);
   return de(persona.tono) || de('general') || ms[0] || null;
 }
@@ -42,7 +50,8 @@ function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
       const e = enviados.get(p.id);
       return {
         id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,
-        telefono: p.telefono, pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(p.telefono, prefijo), tieneWhatsapp: !!L.telefonoWa(p.telefono, prefijo),
+        telefono: telefonoDe(p), pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(telefonoDe(p), prefijo), tieneWhatsapp: !!L.telefonoWa(telefonoDe(p), prefijo),
+        via: porOtro(p) ? { nombre: p.via_nombre, relacion: p.via_relacion } : null,
         email: p.email, notas: p.notas, edad,
         mensaje_id: m ? m.id : null,
         mensaje: m ? m.titulo : '',
@@ -114,10 +123,10 @@ function resumen(uid, hoy, todas = d.personas(uid)) {
     felicitadas: felicitables.filter((p) => hechos.has(p.id)).length,
     atrasados,
     sinFecha: todas.filter((p) => !p.nac_mes).length,
-    sinTelefono: todas.filter((p) => !p.no_escribir && !L.telefonoWa(p.telefono, prefijo)).length,
+    sinTelefono: todas.filter((p) => !p.no_escribir && !L.telefonoWa(telefonoDe(p), prefijo)).length,
     noEscribir: todas.filter((p) => p.no_escribir).length,
     porMes
   };
 }
 
-module.exports = { TONOS, mensajePara, cumpleEn, tocaHoy, destinatarios, ocasionesDelDia, calendario, resumen };
+module.exports = { TONOS, porOtro, telefonoDe, mensajePara, cumpleEn, tocaHoy, destinatarios, ocasionesDelDia, calendario, resumen };

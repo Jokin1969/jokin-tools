@@ -66,6 +66,7 @@ function resolverFrase(frase, persona, edad) {
   const nombre = String((persona && persona.nombre) || '').trim();
   return String(frase || '')
     .replace(/#nombre#/gi, nombre)
+    .replace(/#destinatario#/gi, String((persona && persona.via_nombre) || '').trim())
     .replace(/#edad#/gi, edad != null ? String(edad) : '')
     .replace(/#/g, vocalDeGenero(persona && persona.genero))
     .replace(/[ \t]{2,}/g, ' ')

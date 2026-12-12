@@ -53,6 +53,7 @@ function resolver(frase, p) {
   const vocal = p.genero === 'f' ? 'a' : p.genero === 'm' ? 'o' : '@';
   return String(frase || '')
     .replace(/#nombre#/gi, (p.nombre || '').trim())
+    .replace(/#destinatario#/gi, ((p.via && p.via.nombre) || '').trim())
     .replace(/#edad#/gi, p.edad != null ? String(p.edad) : '')
     .replace(/#/g, vocal).replace(/[ \t]{2,}/g, ' ').trim();
 }
@@ -202,7 +203,8 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
     const x = cola[i];
     const hechos = cola.filter((c) => c.enviado).length;
     if (x._texto == null) { x._texto = x.enviado ? x.enviado.texto || x.texto : x.texto; x._mid = x.mensaje_id; }
-    const opciones = t.ocasion.mensajes.map((m) =>
+    const suyos = t.ocasion.mensajes.filter((m) => !!m.via === !!x.via);
+    const opciones = (suyos.length ? suyos : t.ocasion.mensajes).map((m) =>
       `<button data-mid="${m.id}" class="${m.id === x._mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${esc(m.titulo)}</button>`).join('');
     caja.innerHTML = `
       <div class="caja-cab"><h3>${esc(t.ocasion.nombre)}</h3><span class="apagado">${i + 1} de ${cola.length} · ${hechos} enviados</span><span class="hueco"></span>
@@ -210,13 +212,14 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
       <div class="tanda-progreso"><i style="width:${Math.round(hechos / cola.length * 100)}%"></i></div>
       <div class="tanda-nombre">${esc(nombreDe(x))}${bandera(x.pais)}</div>
       <div class="apagado">${pastillaTono(x.tono)}${x.edad != null ? ` · cumple <b>${x.edad}</b> años` : ''}${decada(x.edad)}${x.telefono ? ` · <span class="mono">${esc(x.telefono)}</span>` : ''}</div>
+      ${x.via ? `<div class="nota-previa via">Se le escribe a <b>${esc(x.via.nombre)}</b>${x.via.relacion ? ` (${esc(x.via.relacion)})` : ''} para que se lo transmita.</div>` : ''}
       ${x.notas ? `<div class="nota-previa"><b>Antes de escribirle:</b> ${esc(x.notas)}</div>` : ''}
       ${x.enviado ? `<div class="nota-previa" style="background:#DDF3E4;border-color:#1FA855">Ya consta enviado el ${esc(cuando(x.enviado.hecho_en))}.</div>` : ''}
-      <label>Qué mensaje le mando</label>
+      <label>${x.via ? `Qué mensaje le mando a ${esc(x.via.nombre)}` : 'Qué mensaje le mando'}</label>
       <div class="opciones">${opciones}</div>
       <textarea id="t-texto" rows="5">${esc(x._texto)}</textarea>
       <div class="tanda-acciones">
-        ${x.wa ? `<a class="btn verde grande" id="t-wa" target="_blank" rel="noopener" href="#">${x.enviado ? 'Abrir WhatsApp otra vez' : 'Enviar por WhatsApp'}</a>`
+        ${x.wa ? `<a class="btn verde grande" id="t-wa" target="_blank" rel="noopener" href="#">${x.enviado ? 'Abrir WhatsApp otra vez' : x.via ? `Enviar por WhatsApp a ${esc(x.via.nombre)}` : 'Enviar por WhatsApp'}</a>`
                : `<span class="pastilla ambar">No tiene un teléfono válido</span>`}
         ${x.enviado ? `<button class="btn peligro" data-t="deshacer">Quitar del registro</button>`
                     : `<button class="btn" data-t="otro">Ya le escribí por otro sitio</button>`}
@@ -582,7 +585,7 @@ async function fichaPersona(p) {
   const resumenFelicitada = !p ? '' : felicitaciones.length
     ? `<p class="felicitada si">🎂 Felicitada por su cumpleaños <b>${felicitaciones.length} ${felicitaciones.length === 1 ? 'vez' : 'veces'}</b>: ${felicitaciones.map((h) => `${h.anio} <span class="apagado">(${esc(cuando(h.hecho_en))})</span>`).join(' · ')}</p>`
     : '<p class="felicitada no">Todavía no se le ha felicitado ningún cumpleaños.</p>';
-  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [] };
+  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [], via_nombre: '', via_relacion: '', via_telefono: '' };
   const caja = abrirModal(`
     <h3>${p ? esc(nombreDe(p)) : 'Añadir persona'}</h3>
     ${resumenFelicitada}
@@ -595,6 +598,14 @@ async function fichaPersona(p) {
       <div><label>Tono del mensaje</label><select id="f-tono">${Object.entries(TONOS).map(([k, t]) => `<option value="${k}" ${v.tono === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     ${estado.listas.length ? `<label>Listas</label><div class="opciones">${estado.listas.map((l) => `<label style="margin:0;font-family:inherit;font-size:14px;color:inherit"><input type="checkbox" data-lista="${l.id}" ${v.listas.includes(l.id) ? 'checked' : ''}> ${esc(l.nombre)}</label>`).join('')}</div>` : ''}
     <label>Notas (salen antes de escribirle)</label><textarea id="f-notas" rows="2">${esc(v.notas)}</textarea>
+    <details class="via-bloque" ${v.via_telefono ? 'open' : ''}>
+      <summary>Se le escribe a través de otra persona ${v.via_telefono ? `<span class="pastilla azul">${esc(v.via_nombre)}</span>` : '<span class="apagado">· para menores o quien no tiene móvil</span>'}</summary>
+      <p class="apagado" style="font-size:14px;margin:6px 0 0">El WhatsApp se manda a esa persona —su madre, su padre, un familiar— para que se lo transmita, con los mensajes «para transmitir». Déjalo vacío para escribirle directamente.</p>
+      <div class="fila"><div><label>A quién se le escribe (nombre)</label><input id="f-via-nombre" value="${esc(v.via_nombre || '')}" placeholder="Marta"></div>
+        <div><label>Quién es</label><input id="f-via-relacion" value="${esc(v.via_relacion || '')}" placeholder="su madre" list="f-via-relaciones">
+          <datalist id="f-via-relaciones"><option value="su madre"><option value="su padre"><option value="su abuela"><option value="su abuelo"><option value="su hermana"><option value="su hermano"><option value="su pareja"><option value="un familiar"></datalist></div>
+        <div><label>Su teléfono (WhatsApp)</label><input id="f-via-telefono" value="${esc(v.via_telefono || '')}" inputmode="tel"></div></div>
+    </details>
     <label style="font-family:inherit;font-size:15px;color:inherit"><input type="checkbox" id="f-no" ${v.no_escribir ? 'checked' : ''}> No escribirle (no saldrá en avisos ni en tandas)</label>
     <input id="f-motivo" placeholder="Motivo (obligatorio si se marca)" value="${esc(v.motivo)}" style="width:100%">
     ${p ? `<h3 style="margin-top:20px">Lo que se le ha enviado · ${historial.length}</h3>
@@ -609,6 +620,7 @@ async function fichaPersona(p) {
       nombre: $('#f-nombre').value, apellidos: $('#f-apellidos').value, nacimiento: $('#f-nac').value, telefono: $('#f-tel').value,
       email: $('#f-email').value, genero: $('#f-genero').value, tono: $('#f-tono').value, notas: $('#f-notas').value,
       no_escribir: $('#f-no').checked, motivo: $('#f-motivo').value,
+      via_nombre: $('#f-via-nombre').value, via_relacion: $('#f-via-relacion').value, via_telefono: $('#f-via-telefono').value,
       listas: $$('[data-lista]', caja).filter((c) => c.checked).map((c) => Number(c.dataset.lista))
     };
     await api(p ? `/personas/${p.id}` : '/personas', { method: p ? 'PUT' : 'POST', body });
@@ -711,7 +723,8 @@ async function verOcasiones() {
   const lista = (id) => (estado.listas.find((l) => l.id === id) || {}).nombre;
   $('#vista').innerHTML = `
     <div class="barra"><span class="apagado">Cada ocasión avisa por correo a su hora y tiene sus mensajes. En el texto, <span class="mono">#nombre#</span> es el nombre,
-      <span class="mono">#edad#</span> los años que cumple y una <span class="mono">#</span> suelta la vocal del género («querid#»).</span>
+      <span class="mono">#edad#</span> los años que cumple y una <span class="mono">#</span> suelta la vocal del género («querid#»). En los mensajes «para transmitir»,
+      <span class="mono">#destinatario#</span> es la persona a la que se le escribe (su madre, su padre…).</span>
       <span class="hueco"></span><button class="btn primario" data-accion="ocasion">Nueva ocasión</button></div>
     ${estado.ocasiones.map((o) => `<div class="caja">
       <div class="caja-cab"><h3>${esc(o.nombre)}</h3>
@@ -724,6 +737,7 @@ async function verOcasiones() {
         <button class="btn" data-accion="probar" data-id="${o.id}" title="Manda ahora el correo de aviso de hoy">Mandarme el aviso</button>
         <button class="btn" data-accion="ocasion" data-id="${o.id}">Editar</button></div>
       ${o.mensajes.map((m) => `<div class="mensaje"><div class="caja-cab"><b>${esc(m.titulo)}</b> ${pastillaTono(m.tono)}
+          ${m.via ? '<span class="pastilla azul" title="Se manda a otra persona (su madre, su padre…) para que se lo transmita">Para transmitir</span>' : ''}
           ${m.por_defecto ? '<span class="pastilla hecho">Por defecto para ese tono</span>' : ''}<span class="hueco"></span>
           <button class="btn enlace" data-accion="mensaje" data-ocasion="${o.id}" data-id="${m.id}">Editar</button>
           <button class="btn enlace peligro" data-accion="borrar-mensaje" data-ocasion="${o.id}" data-id="${m.id}">Borrar</button></div>
@@ -763,23 +777,25 @@ function ventanaOcasion(o) {
 
 function ventanaMensaje(ocasionId, id) {
   const o = estado.ocasiones.find((x) => x.id === ocasionId);
-  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0 };
+  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0, via: 0 };
   const caja = abrirModal(`
     <h3>${id ? 'Editar mensaje' : 'Nuevo mensaje'} · ${esc(o.nombre)}</h3>
     <div class="fila"><div><label>Título (solo lo ves tú)</label><input id="m-titulo" value="${esc(m.titulo)}" placeholder="Para la familia"></div>
       <div><label>Tono</label><select id="m-tono">${Object.entries(TONOS).map(([k, t]) => `<option value="${k}" ${m.tono === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <label>Texto</label><textarea id="m-texto" rows="5">${esc(m.texto)}</textarea>
     <p class="apagado" style="font-size:14px;margin:6px 0">Así queda: <span id="m-f"></span><br>y así: <span id="m-m"></span></p>
-    <label style="font-family:inherit;font-size:15px;color:inherit"><input type="checkbox" id="m-defecto" ${m.por_defecto ? 'checked' : ''}> Es el que sale por defecto para las personas de este tono</label>
+    <label class="casilla"><input type="checkbox" id="m-via" ${m.via ? 'checked' : ''}> Es «para transmitir»: se manda a otra persona (su madre, su padre…) para que se lo diga <span class="apagado">· usa #destinatario#</span></label>
+    <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-defecto" ${m.por_defecto ? 'checked' : ''}> Es el que sale por defecto para las personas de este tono</label>
     <div class="modal-pie"><button class="btn" id="m-cancelar">Cancelar</button><button class="btn primario" id="m-guardar">Guardar</button></div>`);
   const previa = () => {
-    $('#m-f').textContent = resolver($('#m-texto').value, { nombre: 'Ana', genero: 'f', edad: 50 });
-    $('#m-m').textContent = resolver($('#m-texto').value, { nombre: 'Luis', genero: 'm', edad: 50 });
+    const via = $('#m-via').checked ? { nombre: 'Marta' } : null;
+    $('#m-f').textContent = resolver($('#m-texto').value, { nombre: 'Ana', genero: 'f', edad: via ? 10 : 50, via });
+    $('#m-m').textContent = resolver($('#m-texto').value, { nombre: 'Luis', genero: 'm', edad: via ? 10 : 50, via });
   };
-  $('#m-texto', caja).oninput = previa; previa();
+  $('#m-texto', caja).oninput = previa; $('#m-via', caja).onchange = previa; previa();
   $('#m-cancelar', caja).onclick = cerrarModal;
   $('#m-guardar', caja).onclick = intentar(async () => {
-    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked };
+    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked, via: $('#m-via').checked };
     await api(`/ocasiones/${ocasionId}/mensajes${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body });
     cerrarModal(); avisar('Mensaje guardado.'); verOcasiones();
   });

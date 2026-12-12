@@ -63,6 +63,7 @@ function construir(ocasion, fecha, destinatarios) {
       return `<div style="background:#fff;border:1px solid #D4C9B5;border-radius:10px;padding:16px;margin:0 0 14px 0">
         <div style="font-size:18px;font-weight:600;color:#1A2535">${esc(p.nombre)} ${esc(p.apellidos)}</div>
         <div style="font-size:13px;color:#5A6D82">Tono: ${TONO[p.tono] || p.tono}${edad}</div>
+        ${p.via ? `<div style="font-size:14px;color:#1B5E8C;margin-top:4px">Se le escribe a <b>${esc(p.via.nombre)}</b>${p.via.relacion ? ` (${esc(p.via.relacion)})` : ''} para que se lo transmita.</div>` : ''}
         ${nota}
         <div style="background:#F2EDE3;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:15px;color:#1A2535;white-space:pre-wrap">${esc(p.texto)}</div>
         ${accion}
