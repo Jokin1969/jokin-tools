@@ -432,6 +432,7 @@ function ajustarFijo() {
   if (cab) document.documentElement.style.setProperty('--alto-cabecera', `${cab.offsetHeight}px`);
 }
 window.addEventListener('resize', ajustarFijo);
+const ICONO_GRUPO = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.6"/><path d="M17 14.2a5 5 0 0 1 4.6 5.3"/></svg>';
 const ICONO_OJO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.5 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
 const ICONO_LAPIZ = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -456,7 +457,7 @@ function tablaPersonas() {
   };
   const fila = (p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}${estado.omitidas.has(p.id) ? ' omitida' : ''}">
         <td class="col-asa"><span class="asa" draggable="true" data-asa="${p.id}" title="Arrastra hasta la tarjeta de una lista">${ICONO_ASA}</span><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
-        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}
+        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}${p.grupo ? ` <span class="en-grupo" title="Se le felicita en el grupo: ${esc(p.grupo)}" aria-label="Se le felicita en el grupo: ${esc(p.grupo)}">${ICONO_GRUPO}</span>` : ''}
             ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
         <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
         <td>${p.edad != null ? p.edad : ''}</td>

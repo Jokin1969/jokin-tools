@@ -183,3 +183,4 @@ tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; curs
 input.de-ficha { background: #F3EFE6; color: var(--apagado); }
 .btn.azul { background: var(--azul); border-color: var(--azul); color: #fff; }
 .btn.azul:hover { background: var(--azul-osc); }
+.en-grupo { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; background: var(--azul); color: #fff; vertical-align: middle; cursor: help; }
