@@ -170,3 +170,6 @@ tr.omitida td:not(.acc) { opacity: .55; }
 .cabecera { background: var(--bg); }
 #p-estado .barra { margin-bottom: 8px; min-height: 38px; }
 tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; cursor: pointer; }
+.felicitada { margin: 6px 0 14px; padding: 8px 12px; border-radius: 9px; font-size: 14.5px; }
+.felicitada.si { background: #E3F1E8; color: #1F5C3A; }
+.felicitada.no { background: #F3EFE6; color: var(--apagado); }

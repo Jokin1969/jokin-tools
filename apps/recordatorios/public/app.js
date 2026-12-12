@@ -452,7 +452,6 @@ function tablaPersonas() {
         <td class="col-correo">${p.email ? `<a href="mailto:${esc(p.email)}" title="${esc(p.email)}">${esc(p.email)}</a>` : '<span class="apagado">—</span>'}</td>
         <td>${selTono(p)}</td>
         <td>${nombresListas(p)}</td>
-        <td>${p.cumples ? `<button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0">${p.cumples} ${p.cumples === 1 ? 'vez' : 'veces'}</button>` : '<span class="apagado">nunca</span>'}${p.veces > p.cumples ? `<br><span class="apagado" style="font-size:12.5px">${p.veces} mensajes en total</span>` : ''}</td>
         <td class="acc"><button class="icono${estado.omitidas.has(p.id) ? ' gris' : ''}" data-omitir="${p.id}" title="${estado.omitidas.has(p.id) ? 'Recuperar para el listado' : 'Omitir del listado por ahora'}" aria-label="${estado.omitidas.has(p.id) ? 'Recuperar a' : 'Omitir a'} ${esc(nombreDe(p))}">${estado.omitidas.has(p.id) ? ICONO_OJO_TACHADO : ICONO_OJO}</button><button class="icono" data-accion="persona" data-id="${p.id}" title="Editar" aria-label="Editar a ${esc(nombreDe(p))}">${ICONO_LAPIZ}</button><button class="icono rojo" data-accion="borrarPersona" data-id="${p.id}" title="Borrar definitivamente" aria-label="Borrar a ${esc(nombreDe(p))}">${ICONO_PAPELERA}</button></td>
       </tr>`;
   // Grupos del listado: por mes de cumpleaños o por lista. Cada uno lleva una
@@ -474,7 +473,7 @@ function tablaPersonas() {
     estado.gruposALaVista = grupos.map((g) => g.clave);
     cuerpoTabla = grupos.map((g) => {
       const cerrado = estado.gruposCerrados.has(g.clave);
-      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><input type="checkbox" data-marca-grupo="${g.clave}" ${g.gente.every((p) => marcadas.has(p.id)) ? 'checked' : ''} title="Marcar o desmarcar a todo este bloque" aria-label="Marcar a todo el bloque ${g.rotulo}"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}${g.gente.some((p) => marcadas.has(p.id)) ? ` · ${g.gente.filter((p) => marcadas.has(p.id)).length} con marca` : ''}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
+      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="9"><input type="checkbox" data-marca-grupo="${g.clave}" ${g.gente.every((p) => marcadas.has(p.id)) ? 'checked' : ''} title="Marcar o desmarcar a todo este bloque" aria-label="Marcar a todo el bloque ${g.rotulo}"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}${g.gente.some((p) => marcadas.has(p.id)) ? ` · ${g.gente.filter((p) => marcadas.has(p.id)).length} con marca` : ''}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
     }).join('');
   } else { estado.gruposALaVista = []; cuerpoTabla = filas.map(fila).join(''); }
   // Solo cuentan las omitidas que siguen existiendo.
@@ -496,8 +495,8 @@ function tablaPersonas() {
   $('#p-tabla').innerHTML = `
     <div class="tabla-ancha"><table>
       <thead><tr><th><input type="checkbox" id="p-todas" ${filas.length && filas.every((p) => marcadas.has(p.id)) ? 'checked' : ''}></th>
-        <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
-      <tbody>${cuerpoTabla || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
+        <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th></th></tr></thead>
+      <tbody>${cuerpoTabla || '<tr><td colspan="9" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
   $$('[data-omitir]').forEach((o) => o.addEventListener('click', () => {
     const id = Number(o.dataset.omitir);
@@ -579,9 +578,14 @@ async function moverMarcadas(dentro) {
 
 async function fichaPersona(p) {
   const historial = p ? await api(`/personas/${p.id}/historial`) : [];
+  const felicitaciones = historial.filter((h) => h.tipo === 'cumple');
+  const resumenFelicitada = !p ? '' : felicitaciones.length
+    ? `<p class="felicitada si">🎂 Felicitada por su cumpleaños <b>${felicitaciones.length} ${felicitaciones.length === 1 ? 'vez' : 'veces'}</b>: ${felicitaciones.map((h) => `${h.anio} <span class="apagado">(${esc(cuando(h.hecho_en))})</span>`).join(' · ')}</p>`
+    : '<p class="felicitada no">Todavía no se le ha felicitado ningún cumpleaños.</p>';
   const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [] };
   const caja = abrirModal(`
     <h3>${p ? esc(nombreDe(p)) : 'Añadir persona'}</h3>
+    ${resumenFelicitada}
     <div class="fila"><div><label>Nombre (como le llamas)</label><input id="f-nombre" value="${esc(v.nombre)}"></div>
       <div><label>Apellidos</label><input id="f-apellidos" value="${esc(v.apellidos)}"></div></div>
     <div class="fila"><div><label>Fecha de nacimiento</label><input id="f-nac" placeholder="12/03/1956, o 12/03 sin año" value="${esc(fechaNac(v))}"></div>
