@@ -177,6 +177,13 @@ app.use('/galenica', requireApp('galenica'), galenicaRouter);
 const organizerRouter = require('./apps/organizer/routes');
 app.use('/organizer', organizerRouter);
 
+// ─── Recordatorios (cumpleaños y fechas señaladas) ───────────────────────────────
+// NOT gated at the top level: the «Enviar por WhatsApp» button of the reminder emails
+// (/recordatorios/enviar/:testigo) is tapped from the phone without a session. The
+// router gates everything else with requireApp('recordatorios').
+const recordatoriosRouter = require('./apps/recordatorios/routes');
+app.use('/recordatorios', recordatoriosRouter);
+
 // ─── Hub root (requires login) ──────────────────────────────────────────────────
 app.get('/', requireAuth, (req, res) => {
   res.sendFile(path.join(__dirname, 'src', 'index.html'));
@@ -313,6 +320,7 @@ function shutdown(server, signal) {
   try { require('./apps/re-memory/cron').stopCron(); } catch { /* ignore */ }
   try { require('./apps/imprimir/poller').stopPolling(); } catch { /* ignore */ }
   try { require('./apps/asignacion/cron').stopCron(); } catch { /* ignore */ }
+  try { require('./apps/recordatorios/cron').stopCron(); } catch { /* ignore */ }
   // El proceso de Streamlit es hijo de este: sin esto sobrevive al apagado y se
   // queda con el puerto cogido, asi que el siguiente arranque no puede lanzarlo.
   try { require('./apps/shmir/process').stop(); } catch { /* ignore */ }
@@ -324,6 +332,7 @@ function shutdown(server, signal) {
     try { qrTisDb.db.close(); } catch { /* ignore */ }
     try { dmDb.db.close(); } catch { /* ignore */ }
     try { asigDb.db.close(); } catch { /* ignore */ }
+    try { require('./apps/recordatorios/db').db.close(); } catch { /* ignore */ }
     console.log('[server] Closed cleanly.');
     process.exit(0);
   });
@@ -346,6 +355,10 @@ if (require.main === module) {
   // Start the Asignación notification scheduler (sends the scheduled digests).
   try { require('./apps/asignacion/cron').startCron(); }
   catch (e) { console.error('[asignacion] cron failed to start:', e.message); }
+
+  // Start the Recordatorios clock (the «ya puedes empezar a escribir» emails).
+  try { require('./apps/recordatorios/cron').startCron(); }
+  catch (e) { console.error('[recordatorios] cron failed to start:', e.message); }
 
   const server = app.listen(PORT, () => {
     console.log(`[server] Jokin's Tools running on port ${PORT}`);

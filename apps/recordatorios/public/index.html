@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Recordatorios — Jokin's Tools</title>
+  <link rel="icon" type="image/svg+xml" href="/recordatorios/static/favicon.svg" />
+  <link rel="stylesheet" href="/recordatorios/static/app.css?v=1" />
+</head>
+<body>
+  <header class="cabecera">
+    <div class="cabecera-dentro">
+      <a href="/" class="volver" title="Volver al hub">←</a>
+      <h1>Recordatorios</h1>
+      <nav id="pestanas">
+        <button data-vista="panel" class="activa">Panel</button>
+        <button data-vista="personas">Personas</button>
+        <button data-vista="ocasiones">Ocasiones y mensajes</button>
+        <button data-vista="registro">Registro</button>
+        <button data-vista="ajustes">Ajustes</button>
+      </nav>
+    </div>
+  </header>
+  <main id="vista"></main>
+  <div id="modal" class="modal" hidden><div class="modal-caja" id="modal-caja" role="dialog" aria-modal="true"></div></div>
+  <div id="aviso" class="aviso" hidden></div>
+  <script src="/recordatorios/static/app.js?v=1"></script>
+</body>
+</html>

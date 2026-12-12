@@ -1,0 +1,168 @@
+// Recordatorios por HTTP: la puerta, el aislamiento entre usuarios, el botón
+// público del correo y el camino entero de una tanda. «Hoy» sale del mismo
+// reloj que usa la app (ahoraEnMadrid), nunca de una fecha escrita.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const { useTempDb, makeUser } = require('./helpers');
+
+useTempDb();
+process.env.SMTP_USER = 'hub@test.local';
+process.env.SMTP_PASS = 'x';
+process.env.BASE_URL = 'https://hub.test';
+const store = require('../apps/auth/store');
+const L = require('../apps/recordatorios/logica');
+const T = require('../apps/recordatorios/testigo');
+const correo = require('../apps/recordatorios/correo');
+const app = require('../server');
+
+const enviados = [];
+correo.ponerTransporte({ sendMail: async (m) => { enviados.push(m); return { messageId: 'x' }; } });
+
+let base, server, A, B, SIN;
+before(async () => {
+  await new Promise((r) => { server = app.listen(0, r); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  A = makeUser(store, 'ana.rec@test.com');
+  B = makeUser(store, 'beto.rec@test.com');
+  SIN = makeUser(store, 'sin.rec@test.com');
+  store.db.prepare(`UPDATE users SET apps = 'bitacora' WHERE id = ?`).run(SIN.id);
+  for (const u of [A, B, SIN]) u.cookie = `jt_sid=${store.createSession(u.id).sid}`;
+});
+after(() => { try { server.close(); } catch { /* ignore */ } });
+
+function call(method, p, { user, body } = {}) {
+  const h = {};
+  if (user) h.Cookie = user.cookie;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  return fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' });
+}
+const j = async (r) => ({ status: r.status, body: await r.json() });
+const R = '/recordatorios';
+const dos = (n) => String(n).padStart(2, '0');
+
+test('sin sesión no se abre nada; sin permiso de la app, tampoco', async () => {
+  assert.equal((await call('GET', `${R}/api/panel`)).status, 401);
+  assert.equal((await call('GET', `${R}/api/personas`)).status, 401);
+  assert.equal((await call('GET', `${R}/api/registro.csv`)).status, 401);
+  assert.equal((await call('POST', `${R}/api/personas`, { body: { nombre: 'X' } })).status, 401);
+  assert.equal((await call('GET', `${R}/`)).status, 302);
+  assert.equal((await call('GET', `${R}/api/panel`, { user: SIN })).status, 403);
+  assert.equal((await call('GET', `${R}/enviar/1-1-2026-${'0'.repeat(32)}`)).status, 404);
+});
+
+test('al entrar existe la ocasión de cumpleaños con un mensaje por tono', async () => {
+  const r = await j(await call('GET', `${R}/api/ocasiones`, { user: A }));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.length, 1);
+  assert.equal(r.body[0].tipo, 'cumple');
+  assert.deepEqual(r.body[0].mensajes.map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  assert.ok(r.body[0].mensajes.every((m) => m.por_defecto));
+});
+
+test('una persona: validaciones, y otro usuario ni la ve ni la toca', async () => {
+  assert.equal((await call('POST', `${R}/api/personas`, { user: A, body: { nombre: '' } })).status, 400);
+  assert.equal((await call('POST', `${R}/api/personas`, { user: A, body: { nombre: 'X', nacimiento: '31/02/1990' } })).status, 400);
+  assert.equal((await call('POST', `${R}/api/personas`, { user: A, body: { nombre: 'X', no_escribir: true } })).status, 400, 'no escribir pide motivo');
+  const c = await j(await call('POST', `${R}/api/personas`, { user: A, body: { nombre: 'Marta', apellidos: 'Ruiz', telefono: '600 11 22 33', nacimiento: '12/03/1970', tono: 'cercano' } }));
+  assert.equal(c.status, 201);
+  const id = c.body.id;
+  assert.deepEqual((await j(await call('GET', `${R}/api/personas`, { user: B }))).body, []);
+  assert.equal((await call('PUT', `${R}/api/personas/${id}`, { user: B, body: { nombre: 'Pisada' } })).status, 404);
+  assert.equal((await call('PATCH', `${R}/api/personas/${id}/tono`, { user: B, body: { tono: 'general' } })).status, 404);
+  await call('DELETE', `${R}/api/personas/${id}`, { user: B });
+  assert.deepEqual((await j(await call('GET', `${R}/api/personas/${id}/historial`, { user: B }))).body, []);
+  const mias = (await j(await call('GET', `${R}/api/personas`, { user: A }))).body;
+  assert.equal(mias.length, 1);
+  assert.equal(mias[0].nombre, 'Marta');
+  assert.equal(mias[0].tono, 'cercano');
+  assert.equal(mias[0].nac_anio, 1970);
+});
+
+test('la tanda de hoy: aviso, mensaje por tono, envío apuntado una vez y registro', async () => {
+  const hoy = L.ahoraEnMadrid();
+  const lista = (await j(await call('POST', `${R}/api/listas`, { user: A, body: { nombre: 'Amigos' } }))).body.id;
+  const imp = await j(await call('POST', `${R}/api/personas/importar`, { user: A, body: {
+    texto: `Nombre\tApellidos\tTeléfono\tNacimiento\nPepa\tSanz\t611000111\t${dos(hoy.dia)}/${dos(hoy.mes)}/${hoy.anio - 50}\nRaúl\tGil\t622000222\t`,
+    lista_id: lista, tono: 'personal' } }));
+  assert.equal(imp.body.nuevas, 2);
+  assert.equal((await call('POST', `${R}/api/ocasiones`, { user: A, body: { nombre: 'X', dia: 31, mes: 2, hora: '10:00' } })).status, 400);
+  assert.equal((await call('POST', `${R}/api/ocasiones`, { user: A, body: { nombre: 'X', dia: 1, mes: 2, hora: '25:00' } })).status, 400);
+  const oc = await j(await call('POST', `${R}/api/ocasiones`, { user: A, body: { nombre: 'Saludo', dia: hoy.dia, mes: hoy.mes, hora: '00:00', lista_id: lista } }));
+  assert.equal(oc.status, 201);
+  assert.equal((await call('GET', `${R}/api/tanda/${oc.body.id}`, { user: B })).status, 404);
+
+  const panel = (await j(await call('GET', `${R}/api/panel`, { user: A }))).body;
+  assert.deepEqual(panel.ocasionesHoy.map((o) => o.nombre).sort(), ['Cumpleaños', 'Saludo']);
+  const cumple = panel.ocasionesHoy.find((o) => o.tipo === 'cumple');
+  assert.equal(cumple.destinatarios.length, 1);
+  assert.equal(cumple.destinatarios[0].edad, 50);
+  assert.equal(panel.calendario.length, 2);
+
+  const tanda = (await j(await call('GET', `${R}/api/tanda/${oc.body.id}`, { user: A }))).body;
+  assert.equal(tanda.destinatarios.length, 2);
+  const pepa = tanda.destinatarios.find((x) => x.nombre === 'Pepa');
+  assert.equal(pepa.mensaje, 'Muy personal');
+  assert.equal(pepa.wa, '34611000111');
+
+  enviados.length = 0;
+  const av = await j(await call('POST', `${R}/api/ocasiones/${oc.body.id}/aviso`, { user: A }));
+  assert.equal(av.status, 200, JSON.stringify(av.body));
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0].to, 'ana.rec@test.com');
+  assert.ok(!enviados[0].html.includes('611000111'), 'el correo no lleva teléfonos');
+
+  const cuerpo = { ocasion_id: oc.body.id, persona_id: pepa.id, anio: hoy.anio, canal: 'whatsapp', texto: 'Hola, Pepa, a mi manera', mensaje: 'Muy personal' };
+  assert.equal((await call('POST', `${R}/api/envios`, { user: B, body: cuerpo })).status, 404);
+  const e1 = await j(await call('POST', `${R}/api/envios`, { user: A, body: cuerpo }));
+  assert.equal(e1.body.nuevo, true);
+  assert.match(e1.body.wa, /^https:\/\/wa\.me\/34611000111\?text=Hola/);
+  const e2 = await j(await call('POST', `${R}/api/envios`, { user: A, body: { ...cuerpo, texto: 'otra vez' } }));
+  assert.equal(e2.body.nuevo, false);
+
+  const reg = (await j(await call('GET', `${R}/api/registro`, { user: A }))).body;
+  assert.equal(reg.length, 1);
+  assert.equal(reg[0].texto, 'Hola, Pepa, a mi manera');
+  assert.deepEqual((await j(await call('GET', `${R}/api/registro`, { user: B }))).body, []);
+  const csv = await (await call('GET', `${R}/api/registro.csv`, { user: A })).text();
+  assert.ok(csv.includes('"Pepa";"Sanz";"Saludo"'));
+  const veces = (await j(await call('GET', `${R}/api/personas`, { user: A }))).body.find((p) => p.id === pepa.id);
+  assert.equal(veces.veces, 1);
+});
+
+test('el botón del correo: apunta y redirige a WhatsApp, sin sesión y sin enseñar nada', async () => {
+  const hoy = L.ahoraEnMadrid();
+  const ocs = (await j(await call('GET', `${R}/api/ocasiones`, { user: A }))).body;
+  const saludo = ocs.find((o) => o.nombre === 'Saludo');
+  const tanda = (await j(await call('GET', `${R}/api/tanda/${saludo.id}`, { user: A }))).body;
+  const raul = tanda.destinatarios.find((x) => x.nombre === 'Raúl');
+  assert.equal(raul.enviado, null);
+
+  const t = T.testigo(saludo.id, raul.id, hoy.anio);
+  const mal = await call('GET', `${R}/enviar/${t.slice(0, -1)}${t.endsWith('0') ? '1' : '0'}`);
+  assert.equal(mal.status, 404);
+  assert.ok(!(await mal.text()).includes('Raúl'));
+  assert.equal((await call('GET', `${R}/enviar/${T.testigo(saludo.id, raul.id, hoy.anio - 1)}`)).status, 404, 'el de otro año no vale');
+
+  const r = await call('GET', `${R}/enviar/${t}`);
+  assert.equal(r.status, 303);
+  assert.match(r.headers.get('location'), /^https:\/\/wa\.me\/34622000222\?text=/);
+  await call('GET', `${R}/enviar/${t}`);                       // pulsarlo dos veces no cuenta dos veces
+  const reg = (await j(await call('GET', `${R}/api/registro`, { user: A }))).body;
+  assert.equal(reg.filter((e) => e.nombre === 'Raúl').length, 1);
+
+  // Si entretanto se marca «no escribirle», el botón ya no abre WhatsApp.
+  await call('PUT', `${R}/api/personas/${raul.id}`, { user: A, body: { nombre: 'Raúl', apellidos: 'Gil', telefono: '622000222', no_escribir: true, motivo: 'Lo pidió' } });
+  assert.equal((await call('GET', `${R}/enviar/${t}`)).status, 409);
+});
+
+test('mensajes: se editan, uno por defecto por tono, y no se toca la ocasión de otro', async () => {
+  const oc = (await j(await call('GET', `${R}/api/ocasiones`, { user: A }))).body.find((o) => o.tipo === 'cumple');
+  assert.equal((await call('POST', `${R}/api/ocasiones/${oc.id}/mensajes`, { user: B, body: { titulo: 'x', texto: 'y' } })).status, 404);
+  assert.equal((await call('POST', `${R}/api/ocasiones/${oc.id}/mensajes`, { user: A, body: { titulo: '', texto: 'y' } })).status, 400);
+  const n = await j(await call('POST', `${R}/api/ocasiones/${oc.id}/mensajes`, { user: A, body: { titulo: 'Familia', texto: 'Felicidades, querid# #nombre#', tono: 'personal', por_defecto: true } }));
+  assert.equal(n.status, 201);
+  const ms = (await j(await call('GET', `${R}/api/ocasiones`, { user: A }))).body.find((o) => o.id === oc.id).mensajes;
+  assert.deepEqual(ms.filter((m) => m.tono === 'personal' && m.por_defecto).map((m) => m.id), [n.body.id]);
+  assert.equal((await call('DELETE', `${R}/api/ocasiones/${oc.id}`, { user: A })).status, 200);
+  assert.ok((await j(await call('GET', `${R}/api/ocasiones`, { user: A }))).body.some((o) => o.tipo === 'cumple'), 'la de cumpleaños no se borra');
+});

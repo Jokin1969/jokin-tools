@@ -26,7 +26,7 @@ distintas del Mapa de abajo. Para que las fusiones a `main` sigan siendo automá
 | Ruta | Qué es | Reglas |
 |---|---|---|
 | `server.js`, `src/`, `public/`, `lib/`, `test/` | Hub principal (Node/Express) | Las de este fichero |
-| `apps/asignacion/`, `apps/auth/`, `apps/bitacora/`, `apps/datamatrix/`, `apps/feep/`, `apps/galenica/`, `apps/imprimir/`, `apps/organizer/`, `apps/pastillero/`, `apps/qr-tis/`, `apps/re-memory/` | Micro-apps del hub (Node/Express) | Las de este fichero |
+| `apps/asignacion/`, `apps/auth/`, `apps/bitacora/`, `apps/datamatrix/`, `apps/feep/`, `apps/galenica/`, `apps/imprimir/`, `apps/organizer/`, `apps/pastillero/`, `apps/qr-tis/`, `apps/re-memory/`, `apps/recordatorios/` | Micro-apps del hub (Node/Express) | Las de este fichero |
 | `apps/batchwork/` | Operaciones por lotes sobre ficheros (Node + scripts Python auxiliares) | Las de este fichero |
 | `apps/shmir-design/` | Proyecto Python 3.11+ independiente: CLI, interfaz Streamlit y una operación en el sidebar de Batchwork | **`apps/shmir-design/CLAUDE.md`** |
 | `apps/shmir/` | El hub sirviendo esa interfaz Streamlit en `/shmir` (proceso hijo + proxy) | Las de este fichero |
@@ -55,6 +55,22 @@ personal). Las rutas públicas van PRIMERO en su router y todo lo demás queda d
 `router.use(requireApp('organizer'))`; añadir una ruta del organizador por encima de esa
 línea la deja abierta sin login. Lo público nunca devuelve teléfonos, emails ni enlaces
 personales de otros (`test/organizer.routes.test.js` lo comprueba).
+
+`apps/recordatorios/` (cumpleaños y fechas señaladas: avisa por correo a su hora y se
+escribe por WhatsApp persona a persona) se monta **sin puerta** en `server.js`, como
+Organizer, por una sola ruta pública: el botón de los correos de aviso
+(`/recordatorios/enviar/:testigo`), que se pulsa desde el móvil sin sesión, apunta el
+envío y redirige a `wa.me`. Va PRIMERO en su router y todo lo demás queda detrás de
+`router.use(requireApp('recordatorios'))`; añadir una ruta por encima de esa línea la
+deja abierta sin login. Esa ruta no devuelve datos de nadie, y ni el nombre ni el
+teléfono viajan en la dirección: el testigo va firmado con una clave que vive en la base
+(`rec_clave`). **Nada se envía solo** — es una decisión del usuario, no una limitación:
+la app avisa y deja el mensaje escrito, y quien pulsa «enviar» en WhatsApp es la
+persona. Los datos son por usuario (`user_id` en `rec_personas`, `rec_listas` y
+`rec_ocasiones`; cada función de `db.js` lo pide). El reloj de los avisos
+(`cron.js`, cada minuto, hora de España) apunta el día en `rec_avisos` ANTES de mandar,
+para que un reinicio no repita el correo. La lógica de fechas (`logica.js`) recibe el
+día como parámetro y tiene tests propios (`test/recordatorios.*.test.js`).
 
 `apps/galenica/ingest.js` alimenta el catálogo de Galénica con los Código Nacional
 que van entrando por Data Matrix y Asignación — DE UN SOLO SENTIDO: esas dos apps

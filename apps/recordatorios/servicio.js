@@ -1,0 +1,122 @@
+// Lo que une la base de datos con la lógica: a quién toca escribir, con qué
+// mensaje, el calendario y los recuentos.
+
+const d = require('./db');
+const L = require('./logica');
+
+const TONOS = ['personal', 'cercano', 'general'];
+
+// El mensaje que le toca por defecto: el de su tono; si la ocasión no tiene
+// ninguno de ese tono, el general; y si no, el primero que haya.
+function mensajePara(ocasion, persona) {
+  const ms = ocasion.mensajes || [];
+  const de = (tono) => ms.find((m) => m.tono === tono && m.por_defecto) || ms.find((m) => m.tono === tono);
+  return de(persona.tono) || de('general') || ms[0] || null;
+}
+
+function cumpleEn(persona, fecha) {
+  if (!persona.nac_mes || !persona.nac_dia) return false;
+  const c = L.diaDelCumple(persona.nac_mes, persona.nac_dia, fecha.anio);
+  return c.mes === fecha.mes && c.dia === fecha.dia;
+}
+
+function tocaHoy(ocasion, fecha) {
+  if (!ocasion.activa) return false;
+  if (ocasion.tipo === 'cumple') return true;
+  return ocasion.mes === fecha.mes && ocasion.dia === fecha.dia && (!ocasion.anio || ocasion.anio === fecha.anio);
+}
+
+// A quién se escribe en esta ocasión ese día. Quien tiene «no escribirle»
+// no entra nunca: ni en la tanda, ni en el aviso, ni en los recuentos.
+function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
+  const prefijo = d.ajuste(uid, 'prefijo', '34');
+  const enviados = new Map(d.enviosDe(ocasion.id, fecha.anio).map((e) => [e.persona_id, e]));
+  return todas
+    .filter((p) => !p.no_escribir)
+    .filter((p) => ocasion.tipo === 'cumple'
+      ? cumpleEn(p, fecha)
+      : (!ocasion.lista_id || p.listas.includes(ocasion.lista_id)))
+    .map((p) => {
+      const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(p.nac_anio, fecha.anio) : null;
+      const m = mensajePara(ocasion, p);
+      const e = enviados.get(p.id);
+      return {
+        id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,
+        telefono: p.telefono, wa: L.telefonoWa(p.telefono, prefijo), tieneWhatsapp: !!L.telefonoWa(p.telefono, prefijo),
+        email: p.email, notas: p.notas, edad,
+        mensaje_id: m ? m.id : null,
+        mensaje: m ? m.titulo : '',
+        texto: m ? L.resolverFrase(m.texto, p, edad) : '',
+        enviado: e ? { hecho_en: e.hecho_en, canal: e.canal, texto: e.texto } : null
+      };
+    });
+}
+
+function ocasionesDelDia(uid, fecha, todas = d.personas(uid)) {
+  return d.ocasiones(uid)
+    .filter((o) => tocaHoy(o, fecha))
+    .map((o) => ({ ...o, avisado: d.avisoEnviado(o.id, fecha.iso), destinatarios: destinatarios(uid, o, fecha, todas) }))
+    .filter((o) => o.tipo === 'fecha' || o.destinatarios.length);
+}
+
+// El mes de hoy y el siguiente, día a día: quién cumple y qué ocasiones caen.
+function calendario(uid, hoy, todas = d.personas(uid)) {
+  const ocasiones = d.ocasiones(uid).filter((o) => o.activa);
+  const cumple = ocasiones.find((o) => o.tipo === 'cumple');
+  const meses = [];
+  let anio = hoy.anio, mes = hoy.mes;
+  for (let k = 0; k < 2; k++) {
+    const diasDelMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+    const dias = [];
+    for (let dia = 1; dia <= diasDelMes; dia++) {
+      const f = { anio, mes, dia, iso: `${anio}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}` };
+      const personas = cumple
+        ? todas.filter((p) => !p.no_escribir && cumpleEn(p, f))
+            .map((p) => ({ id: p.id, nombre: p.nombre, apellidos: p.apellidos, edad: L.edadQueCumple(p.nac_anio, anio) }))
+        : [];
+      const fijas = ocasiones.filter((o) => o.tipo === 'fecha' && tocaHoy(o, f))
+        .map((o) => ({ id: o.id, nombre: o.nombre, hora: o.hora }));
+      dias.push({ dia, iso: f.iso, cumples: personas, ocasiones: fijas });
+    }
+    // 0 = lunes: las semanas empiezan en lunes.
+    const primerDia = (new Date(Date.UTC(anio, mes - 1, 1)).getUTCDay() + 6) % 7;
+    meses.push({ anio, mes, primerDia, dias });
+    mes++; if (mes > 12) { mes = 1; anio++; }
+  }
+  return meses;
+}
+
+// Los números de arriba: a cuántas personas se felicita en el año y cómo va.
+function resumen(uid, hoy, todas = d.personas(uid)) {
+  const cumple = d.ocasiones(uid).find((o) => o.tipo === 'cumple');
+  const hechos = new Set(cumple ? d.enviosDe(cumple.id, hoy.anio).map((e) => e.persona_id) : []);
+  const conFecha = todas.filter((p) => p.nac_mes && p.nac_dia);
+  const felicitables = conFecha.filter((p) => !p.no_escribir);
+  const yaCumplio = (p) => {
+    const c = L.diaDelCumple(p.nac_mes, p.nac_dia, hoy.anio);
+    return c.mes < hoy.mes || (c.mes === hoy.mes && c.dia < hoy.dia);
+  };
+  const atrasados = felicitables.filter((p) => yaCumplio(p) && !hechos.has(p.id)).map((p) => {
+    const c = L.diaDelCumple(p.nac_mes, p.nac_dia, hoy.anio);
+    return {
+      id: p.id, nombre: p.nombre, apellidos: p.apellidos, mes: c.mes, dia: c.dia,
+      iso: `${hoy.anio}-${String(c.mes).padStart(2, '0')}-${String(c.dia).padStart(2, '0')}`,
+      edad: L.edadQueCumple(p.nac_anio, hoy.anio)
+    };
+  }).sort((a, b) => b.iso.localeCompare(a.iso));
+  const porMes = Array.from({ length: 12 }, () => 0);
+  for (const p of felicitables) porMes[L.diaDelCumple(p.nac_mes, p.nac_dia, hoy.anio).mes - 1]++;
+  const prefijo = d.ajuste(uid, 'prefijo', '34');
+  return {
+    personas: todas.length,
+    felicitables: felicitables.length,
+    felicitadas: felicitables.filter((p) => hechos.has(p.id)).length,
+    atrasados,
+    sinFecha: todas.filter((p) => !p.nac_mes).length,
+    sinTelefono: todas.filter((p) => !p.no_escribir && !L.telefonoWa(p.telefono, prefijo)).length,
+    noEscribir: todas.filter((p) => p.no_escribir).length,
+    porMes
+  };
+}
+
+module.exports = { TONOS, mensajePara, cumpleEn, tocaHoy, destinatarios, ocasionesDelDia, calendario, resumen };

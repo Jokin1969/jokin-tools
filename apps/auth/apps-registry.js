@@ -200,6 +200,18 @@ const APPS = [
       <path d="M29 38h6" stroke="#1B6CB0" stroke-width="2" stroke-linecap="round"/>
     </svg>`,
   },
+  {
+    id: 'recordatorios',
+    name: 'Recordatorios',
+    path: '/recordatorios',
+    desc: 'Cumpleaños y fechas señaladas: te avisa por correo a su hora y vas escribiendo por WhatsApp, persona a persona, con el mensaje que elijas. Nada se envía solo, y queda el registro de a quién escribiste y cuándo.',
+    tags: ['Cumpleaños', 'WhatsApp', 'Email'],
+    icon: `<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" class="card-icon" aria-hidden="true">
+      <path d="M32 12c-8 0-14 6-14 15v9l-5 8h38l-5-8v-9c0-9-6-15-14-15z" stroke="#1B6CB0" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M27 48a5 5 0 0 0 10 0" stroke="#00B8D4" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="46" cy="18" r="6" fill="#009B8D"/>
+    </svg>`,
+  },
 ];
 
 const APP_IDS = APPS.map(a => a.id);
