@@ -273,6 +273,7 @@ async function verPersonas() {
     <div class="listas-tarjetas" id="p-listas">
       <button class="tarjeta-lista${f.lista ? '' : ' activa'}" data-ver-lista=""><span class="num">${estado.personas.length}</span><span class="rot">Todas</span></button>
       ${estado.listas.map((l) => `<button class="tarjeta-lista${String(l.id) === f.lista ? ' activa' : ''}" data-ver-lista="${l.id}" data-soltar="${l.id}" title="Pulsa para ver solo esta lista. Arrastra personas aquí para meterlas."><span class="num">${l.personas}</span><span class="rot">${esc(l.nombre)}</span></button>`).join('')}
+      ${estado.listas.length ? `<button class="tarjeta-lista sin-lista${f.lista === 'ninguna' ? ' activa' : ''}" data-ver-lista="ninguna" title="Personas que todavía no están en ninguna lista"><span class="num">${estado.personas.filter((p) => !p.listas.length).length}</span><span class="rot">Sin lista</span></button>` : ''}
       <button class="tarjeta-lista nueva" data-accion="listas" title="Crear, renombrar o borrar listas"><span class="num">+</span><span class="rot">Nueva lista</span></button>
     </div>
     ${estado.listas.length ? `<p class="apagado pista">Para llenar una lista, arrastra a una persona por los seis puntitos <span class="asa-muestra">${ICONO_ASA}</span> y suéltala sobre la tarjeta. Si hay varias marcadas, van todas juntas.</p>` : ''}
@@ -327,7 +328,8 @@ function personasFiltradas() {
   const palabras = plano(f.q).split(/\s+/).filter(Boolean);
   const cifras = f.q.replace(/\D/g, '');
   return estado.personas.filter((p) => {
-    if (f.lista && !p.listas.includes(Number(f.lista))) return false;
+    if (f.lista === 'ninguna') { if (p.listas.length) return false; }
+    else if (f.lista && !p.listas.includes(Number(f.lista))) return false;
     if (f.tono && p.tono !== f.tono) return false;
     if (!palabras.length) return true;
     const txt = plano(`${p.nombre} ${p.apellidos} ${p.email}`);
@@ -356,9 +358,13 @@ function tablaPersonas() {
   const marcadas = estado.marcadas;
   const selTono = (p) => `<select data-tono="${p.id}">${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${p.tono === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
   const nombresListas = (p) => p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean).map((n) => `<span class="pastilla">${esc(n)}</span>`).join(' ');
-  const fila = (p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}">
+  const enLista = (p) => {
+    const nombres = p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean);
+    return nombres.length ? ` <span class="en-lista" title="Ya está en: ${esc(nombres.join(', '))}" aria-label="Ya está en: ${esc(nombres.join(', '))}">✓</span>` : '';
+  };
+  const fila = (p) => `<tr class=""${p.no_escribir ? 'no-escribir' : ''}">
         <td class="col-asa"><span class="asa" draggable="true" data-asa="${p.id}" title="Arrastra hasta la tarjeta de una lista">${ICONO_ASA}</span><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
-        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}
+        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}
             ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
         <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
         <td>${p.edad != null ? p.edad : ''}</td>
