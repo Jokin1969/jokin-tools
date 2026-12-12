@@ -11,7 +11,7 @@ const TONOS = { personal: 'Muy personal', cercano: 'Cercano', general: 'General'
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const dos = (n) => String(n).padStart(2, '0');
 
-const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '' }, marcadas: new Set() };
+const estado = { vista: 'panel', panel: null, personas: [], listas: [], ocasiones: [], diaSel: null, filtro: { q: '', lista: '', tono: '', porMes: false }, marcadas: new Set() };
 
 async function api(ruta, opciones = {}) {
   const r = await fetch(API + ruta, {
@@ -104,7 +104,7 @@ async function verPanel() {
 
   if (r.atrasados.length) {
     html += `<h2>Ya pasó y sin felicitar</h2><div class="caja"><ul class="lista-dest" style="margin:0">${r.atrasados.map((a) =>
-      `<li><span class="quien"><b>${esc(nombreDe(a))}</b> <span class="apagado">· ${a.dia} de ${MESES[a.mes - 1]}${a.edad != null ? ` · ${a.edad} años` : ''}</span></span>
+      `<li><span class="quien"><b>${esc(nombreDe(a))}</b> <span class="apagado">· ${a.dia} de ${MESES[a.mes - 1]}${a.edad != null ? ` · ${a.edad} años` : ''}</span>${decada(a.edad)}</span>
         <button class="btn" data-atrasado="${a.iso}" data-persona="${a.id}">Escribirle</button></li>`).join('')}</ul></div>`;
   }
   $('#vista').innerHTML = html;
@@ -115,7 +115,7 @@ function cajaOcasionDelDia(o, iso) {
   const pend = o.destinatarios.filter((x) => !x.enviado);
   const hechos = o.destinatarios.length - pend.length;
   const filas = o.destinatarios.slice(0, 12).map((x) =>
-    `<li><span class="quien"><b>${esc(nombreDe(x))}</b>${bandera(x.pais)}${x.edad != null ? ` <span class="apagado">· cumple ${x.edad}</span>` : ''}</span>
+    `<li><span class="quien"><b>${esc(nombreDe(x))}</b>${bandera(x.pais)}${x.edad != null ? ` <span class="apagado">· cumple ${x.edad}</span>` : ''}${decada(x.edad)}</span>
       ${pastillaTono(x.tono)} ${x.enviado ? `<span class="pastilla hecho">Enviado ${esc(cuando(x.enviado.hecho_en))}</span>` : (x.wa ? '' : '<span class="pastilla ambar">Sin teléfono</span>')}</li>`).join('');
   return `<div class="caja">
     <div class="caja-cab">
@@ -156,7 +156,7 @@ function pintarDia(iso) {
       ${dia.cumples.length && iso <= estado.panel.hoy.iso ? `<button class="btn" data-tanda-cumple data-fecha="${iso}">Escribirles</button>` : ''}
       <button class="btn enlace" data-dia="${iso}">Cerrar</button></div>
     <ul class="lista-dest">
-      ${dia.cumples.map((c) => `<li><span class="quien">🎂 <b>${esc(nombreDe(c))}</b>${bandera(c.pais)}${c.edad != null ? ` <span class="apagado">· cumple ${c.edad}</span>` : ''}</span></li>`).join('')}
+      ${dia.cumples.map((c) => `<li><span class="quien">🎂 <b>${esc(nombreDe(c))}</b>${bandera(c.pais)}${c.edad != null ? ` <span class="apagado">· cumple ${c.edad}</span>` : ''}${decada(c.edad)}</span></li>`).join('')}
       ${dia.ocasiones.map((o) => `<li><span class="quien">📅 <b>${esc(o.nombre)}</b> <span class="apagado">· aviso a las ${esc(o.hora)}</span></span></li>`).join('')}
     </ul></div>`;
 }
@@ -205,7 +205,7 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
         <button class="btn enlace" data-t="cerrar">Cerrar</button></div>
       <div class="tanda-progreso"><i style="width:${Math.round(hechos / cola.length * 100)}%"></i></div>
       <div class="tanda-nombre">${esc(nombreDe(x))}${bandera(x.pais)}</div>
-      <div class="apagado">${pastillaTono(x.tono)}${x.edad != null ? ` · cumple <b>${x.edad}</b> años` : ''}${x.telefono ? ` · <span class="mono">${esc(x.telefono)}</span>` : ''}</div>
+      <div class="apagado">${pastillaTono(x.tono)}${x.edad != null ? ` · cumple <b>${x.edad}</b> años` : ''}${decada(x.edad)}${x.telefono ? ` · <span class="mono">${esc(x.telefono)}</span>` : ''}</div>
       ${x.notas ? `<div class="nota-previa"><b>Antes de escribirle:</b> ${esc(x.notas)}</div>` : ''}
       ${x.enviado ? `<div class="nota-previa" style="background:#DDF3E4;border-color:#1FA855">Ya consta enviado el ${esc(cuando(x.enviado.hecho_en))}.</div>` : ''}
       <label>Qué mensaje le mando</label>
@@ -270,10 +270,16 @@ async function verPersonas() {
   [estado.personas, estado.listas] = await Promise.all([api('/personas'), api('/listas')]);
   const f = estado.filtro;
   $('#vista').innerHTML = `
+    <div class="listas-tarjetas" id="p-listas">
+      <button class="tarjeta-lista${f.lista ? '' : ' activa'}" data-ver-lista=""><span class="num">${estado.personas.length}</span><span class="rot">Todas</span></button>
+      ${estado.listas.map((l) => `<button class="tarjeta-lista${String(l.id) === f.lista ? ' activa' : ''}" data-ver-lista="${l.id}" data-soltar="${l.id}" title="Pulsa para ver solo esta lista. Arrastra personas aquí para meterlas."><span class="num">${l.personas}</span><span class="rot">${esc(l.nombre)}</span></button>`).join('')}
+      <button class="tarjeta-lista nueva" data-accion="listas" title="Crear, renombrar o borrar listas"><span class="num">+</span><span class="rot">Nueva lista</span></button>
+    </div>
+    ${estado.listas.length ? `<p class="apagado pista">Para llenar una lista, arrastra a una persona por los seis puntitos <span class="asa-muestra">${ICONO_ASA}</span> y suéltala sobre la tarjeta. Si hay varias marcadas, van todas juntas.</p>` : ''}
     <div class="barra">
       <input id="p-q" type="search" placeholder="Buscar por nombre o teléfono" value="${esc(f.q)}" style="min-width:220px">
-      <select id="p-lista"><option value="">Todas las listas</option>${estado.listas.map((l) => `<option value="${l.id}" ${String(l.id) === f.lista ? 'selected' : ''}>${esc(l.nombre)} (${l.personas})</option>`).join('')}</select>
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <button class="btn${f.porMes ? ' primario' : ''}" id="p-meses" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
       <span class="hueco"></span>
       <button class="btn" data-accion="listas">Listas</button>
       <button class="btn" data-accion="importar">Importar</button>
@@ -281,8 +287,30 @@ async function verPersonas() {
     </div>
     <div id="p-tabla"></div>`;
   $('#p-q').addEventListener('input', (e) => { f.q = e.target.value; tablaPersonas(); });
-  $('#p-lista').addEventListener('change', (e) => { f.lista = e.target.value; tablaPersonas(); });
+  $$('[data-ver-lista]').forEach((t) => {
+    t.addEventListener('click', () => {
+      f.lista = t.dataset.verLista;
+      $$('[data-ver-lista]').forEach((x) => x.classList.toggle('activa', x === t));
+      tablaPersonas();
+    });
+  });
+  $$('[data-soltar]').forEach((t) => {
+    t.addEventListener('dragover', (e) => { if (!arrastradas.length) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; t.classList.add('encima'); });
+    t.addEventListener('dragleave', () => t.classList.remove('encima'));
+    t.addEventListener('drop', intentar(async (e) => {
+      e.preventDefault(); t.classList.remove('encima');
+      const ids = arrastradas; arrastradas = [];
+      if (!ids.length) return;
+      const lista = estado.listas.find((l) => l.id === Number(t.dataset.soltar));
+      const nuevas = ids.filter((id) => !estado.personas.find((p) => p.id === id).listas.includes(lista.id));
+      if (!nuevas.length) return avisar(`Ya ${ids.length === 1 ? 'estaba' : 'estaban'} en «${lista.nombre}».`);
+      await api(`/listas/${lista.id}/personas`, { method: 'POST', body: { ids: nuevas, dentro: true } });
+      avisar(`${nuevas.length === 1 ? nombreDe(estado.personas.find((p) => p.id === nuevas[0])) + ' añadida' : nuevas.length + ' personas añadidas'} a «${lista.nombre}».`);
+      await verPersonas();
+    }));
+  });
   $('#p-tono').addEventListener('change', (e) => { f.tono = e.target.value; tablaPersonas(); });
+  $('#p-meses').addEventListener('click', (e) => { f.porMes = !f.porMes; e.target.classList.toggle('primario', f.porMes); tablaPersonas(); });
   tablaPersonas();
 }
 
@@ -301,11 +329,51 @@ function personasFiltradas() {
   });
 }
 
+// Las décadas redondas (30, 40, 50…) se señalan para poder mencionarlo en el mensaje.
+const decada = (edad) => (edad && edad % 10 === 0 ? ` <span class="pastilla decada" title="Cumple una década redonda: quizá quieras decirlo en el mensaje">🎉 cambia de década: ${edad}</span>` : '');
+const ICONO_ASA = '<svg viewBox="0 0 16 24" width="12" height="18" fill="currentColor"><circle cx="4" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+let arrastradas = [];   // ids de las personas que se están arrastrando ahora
+const ICONO_LAPIZ = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICONO_PAPELERA = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+async function borrarPersona(p) {
+  if (!confirm(`¿Borrar definitivamente a ${nombreDe(p)}? Se borra también lo que consta que se le ha enviado. No se puede deshacer.`)) return false;
+  await api(`/personas/${p.id}`, { method: 'DELETE' });
+  estado.marcadas.delete(p.id);
+  avisar('Persona borrada.');
+  return true;
+}
+
 function tablaPersonas() {
   const filas = personasFiltradas();
   const marcadas = estado.marcadas;
   const selTono = (p) => `<select data-tono="${p.id}">${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${p.tono === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
   const nombresListas = (p) => p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean).map((n) => `<span class="pastilla">${esc(n)}</span>`).join(' ');
+  const fila = (p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}">
+        <td class="col-asa"><span class="asa" draggable="true" data-asa="${p.id}" title="Arrastra hasta la tarjeta de una lista">${ICONO_ASA}</span><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
+        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}
+            ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
+        <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
+        <td>${p.edad != null ? p.edad : ''}</td>
+        <td class="mono col-tel">${esc(p.telefono) || '<span class="apagado">—</span>'}</td>
+        <td class="col-correo">${p.email ? `<a href="mailto:${esc(p.email)}" title="${esc(p.email)}">${esc(p.email)}</a>` : '<span class="apagado">—</span>'}</td>
+        <td>${selTono(p)}</td>
+        <td>${nombresListas(p)}</td>
+        <td>${p.cumples ? `<button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0">${p.cumples} ${p.cumples === 1 ? 'vez' : 'veces'}</button>` : '<span class="apagado">nunca</span>'}${p.veces > p.cumples ? `<br><span class="apagado" style="font-size:12.5px">${p.veces} mensajes en total</span>` : ''}</td>
+        <td class="acc"><button class="icono" data-accion="persona" data-id="${p.id}" title="Editar" aria-label="Editar a ${esc(nombreDe(p))}">${ICONO_LAPIZ}</button><button class="icono rojo" data-accion="borrarPersona" data-id="${p.id}" title="Borrar definitivamente" aria-label="Borrar a ${esc(nombreDe(p))}">${ICONO_PAPELERA}</button></td>
+      </tr>`;
+  let cuerpoTabla;
+  if (estado.filtro.porMes) {
+    // Por el mes del cumpleaños y, dentro, por el día; quien no tiene fecha, al final.
+    const grupos = Array.from({ length: 13 }, () => []);
+    for (const p of filas) grupos[p.nac_mes ? p.nac_mes - 1 : 12].push(p);
+    cuerpoTabla = grupos.map((g, i) => {
+      if (!g.length) return '';
+      g.sort((a, b) => (a.nac_dia || 0) - (b.nac_dia || 0));
+      const rotulo = i < 12 ? MESES[i][0].toUpperCase() + MESES[i].slice(1) : 'Sin fecha de nacimiento';
+      return `<tr class="grupo"><td colspan="10">${rotulo} <span class="apagado">· ${g.length}</span></td></tr>` + g.map(fila).join('');
+    }).join('');
+  } else cuerpoTabla = filas.map(fila).join('');
   $('#p-tabla').innerHTML = `
     <div class="barra"><span class="apagado">${filas.length} de ${estado.personas.length} personas</span>
       ${marcadas.size ? `<span class="hueco"></span><span>${marcadas.size} marcadas:</span>
@@ -315,20 +383,20 @@ function tablaPersonas() {
     <div class="tabla-ancha"><table>
       <thead><tr><th><input type="checkbox" id="p-todas" ${filas.length && filas.every((p) => marcadas.has(p.id)) ? 'checked' : ''}></th>
         <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
-      <tbody>${filas.map((p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}">
-        <td><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
-        <td><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}
-            ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
-        <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
-        <td>${p.edad != null ? p.edad : ''}</td>
-        <td class="mono">${esc(p.telefono) || '<span class="apagado">—</span>'}</td>
-        <td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="apagado">—</span>'}</td>
-        <td>${selTono(p)}</td>
-        <td>${nombresListas(p)}</td>
-        <td>${p.cumples ? `<button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0">${p.cumples} ${p.cumples === 1 ? 'vez' : 'veces'}</button>` : '<span class="apagado">nunca</span>'}${p.veces > p.cumples ? `<br><span class="apagado" style="font-size:12.5px">${p.veces} mensajes en total</span>` : ''}</td>
-        <td class="acc"><button class="btn enlace" data-accion="persona" data-id="${p.id}">Editar</button></td>
-      </tr>`).join('') || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
+      <tbody>${cuerpoTabla || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
+  $$('[data-asa]').forEach((a) => {
+    a.addEventListener('dragstart', (e) => {
+      const id = Number(a.dataset.asa);
+      arrastradas = marcadas.has(id) && marcadas.size > 1 ? [...marcadas] : [id];
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('text/plain', arrastradas.length === 1 ? nombreDe(estado.personas.find((p) => p.id === id)) : `${arrastradas.length} personas`);
+      const tr = a.closest('tr'); tr.classList.add('arrastrando');
+      e.dataTransfer.setDragImage(tr, 20, tr.offsetHeight / 2);
+      document.body.classList.add('hay-arrastre');
+    });
+    a.addEventListener('dragend', () => { arrastradas = []; a.closest('tr').classList.remove('arrastrando'); document.body.classList.remove('hay-arrastre'); $$('.encima').forEach((x) => x.classList.remove('encima')); });
+  });
   $('#p-todas').addEventListener('change', (e) => { filas.forEach((p) => e.target.checked ? marcadas.add(p.id) : marcadas.delete(p.id)); tablaPersonas(); });
   $$('[data-marca]').forEach((c) => c.addEventListener('change', () => { c.checked ? marcadas.add(Number(c.dataset.marca)) : marcadas.delete(Number(c.dataset.marca)); tablaPersonas(); }));
   $$('[data-tono]').forEach((s) => s.addEventListener('change', intentar(async () => {
@@ -340,6 +408,7 @@ function tablaPersonas() {
 
 const ACCIONES = {
   async persona(d) { await fichaPersona(d.id ? estado.personas.find((p) => p.id === Number(d.id)) : null); },
+  async borrarPersona(d) { const p = estado.personas.find((x) => x.id === Number(d.id)); if (p && await borrarPersona(p)) verPersonas(); },
   async meter() { await moverMarcadas(true); },
   async sacar() { await moverMarcadas(false); },
   async importar() { ventanaImportar(); },
@@ -403,9 +472,7 @@ async function fichaPersona(p) {
     cerrarModal(); avisar('Guardado.'); verPersonas();
   });
   if (p) $('#f-borrar', caja).onclick = intentar(async () => {
-    if (!confirm(`¿Borrar a ${nombreDe(p)}? Se borra también lo que consta que se le ha enviado.`)) return;
-    await api(`/personas/${p.id}`, { method: 'DELETE' });
-    cerrarModal(); verPersonas();
+    if (await borrarPersona(p)) { cerrarModal(); verPersonas(); }
   });
 }
 
