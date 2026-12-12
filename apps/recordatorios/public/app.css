@@ -173,3 +173,5 @@ tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; curs
 .felicitada { margin: 6px 0 14px; padding: 8px 12px; border-radius: 9px; font-size: 14.5px; }
 .felicitada.si { background: #E3F1E8; color: #1F5C3A; }
 .felicitada.no { background: #F3EFE6; color: var(--apagado); }
+.btn.colapsar { border-color: var(--azul); color: var(--azul); font-weight: 600; }
+.btn.colapsar:hover { background: #DDEBF7; }

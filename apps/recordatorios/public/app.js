@@ -287,7 +287,7 @@ async function verPersonas() {
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <button class="btn${f.grupo === 'mes' ? ' primario' : ''}" data-grupo="mes" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
       <button class="btn${f.grupo === 'lista' ? ' primario' : ''}" data-grupo="lista" title="Agrupa el listado por listas; quien está en varias sale en cada una">Agrupar por listas</button>
-      <button class="btn" id="p-plegar" ${f.grupo ? '' : 'hidden'}></button>
+      <button class="btn colapsar" id="p-plegar" title="Deja solo las cabeceras, todas juntas, o las vuelve a abrir" ${f.grupo ? '' : 'hidden'}></button>
       <span class="hueco"></span>
       <button class="btn" data-accion="listas">Listas</button>
       <button class="btn" data-accion="importar">Importar</button>
@@ -507,7 +507,7 @@ function tablaPersonas() {
   if ($('#p-ver-omitidas')) $('#p-ver-omitidas').onclick = () => { estado.verOmitidas = !estado.verOmitidas; tablaPersonas(); };
   if ($('#p-recuperar')) $('#p-recuperar').onclick = () => { estado.omitidas.clear(); guardarOmitidas(); tablaPersonas(); };
   const plegar = $('#p-plegar');
-  if (plegar) plegar.textContent = estado.gruposALaVista.some((k) => estado.gruposCerrados.has(k)) ? 'Desplegar todos' : 'Plegar todos';
+  if (plegar) plegar.textContent = estado.gruposALaVista.some((k) => estado.gruposCerrados.has(k)) ? '▾ Desplegar todo' : '▸ Colapsar todo';
   // La casilla de la cabecera marca (o desmarca) solo a la gente de ese bloque,
   // esté desplegado o no; pulsarla no pliega el bloque.
   $$('[data-marca-grupo]').forEach((c) => {
