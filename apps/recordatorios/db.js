@@ -1,0 +1,330 @@
+// Tablas de Recordatorios. Comparte el fichero SQLite del hub (volumen /data)
+// con sus propias tablas, todas con el prefijo rec_.
+
+const Database = require('better-sqlite3');
+const path = require('path');
+const fs = require('fs');
+
+const DB_PATH = process.env.DB_PATH || '/data/jokin_tools.db';
+if (DB_PATH !== ':memory:') {
+  const dir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS rec_personas (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre      TEXT NOT NULL,
+    apellidos   TEXT NOT NULL DEFAULT '',
+    telefono    TEXT NOT NULL DEFAULT '',
+    email       TEXT NOT NULL DEFAULT '',
+    nac_dia     INTEGER,
+    nac_mes     INTEGER,
+    nac_anio    INTEGER,
+    genero      TEXT CHECK (genero IN ('f','m')),
+    -- el tono con el que se le escribe; decide qué mensaje sale por defecto
+    tono        TEXT NOT NULL DEFAULT 'general' CHECK (tono IN ('personal','cercano','general')),
+    no_escribir INTEGER NOT NULL DEFAULT 0,
+    motivo      TEXT NOT NULL DEFAULT '',
+    notas       TEXT NOT NULL DEFAULT '',
+    creado_en   DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS rec_listas (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE IF NOT EXISTS rec_lista_persona (
+    lista_id   INTEGER NOT NULL REFERENCES rec_listas(id) ON DELETE CASCADE,
+    persona_id INTEGER NOT NULL REFERENCES rec_personas(id) ON DELETE CASCADE,
+    PRIMARY KEY (lista_id, persona_id)
+  );
+
+  -- tipo 'cumple': una fecha por persona, la de su cumpleaños (hay una sola).
+  -- tipo 'fecha': el mismo día para una lista de personas (o para todas).
+  CREATE TABLE IF NOT EXISTS rec_ocasiones (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo     TEXT NOT NULL CHECK (tipo IN ('cumple','fecha')),
+    nombre   TEXT NOT NULL,
+    mes      INTEGER,
+    dia      INTEGER,
+    anio     INTEGER,                       -- NULL: todos los años
+    hora     TEXT NOT NULL DEFAULT '09:00', -- a partir de cuándo se avisa (hora de España)
+    lista_id INTEGER REFERENCES rec_listas(id) ON DELETE SET NULL,
+    activa   INTEGER NOT NULL DEFAULT 1
+  );
+
+  -- Los mensajes de cada ocasión: varios, editables, cada uno con su tono
+  -- (muy personal, cercano, general) y uno por defecto en cada tono.
+  CREATE TABLE IF NOT EXISTS rec_mensajes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ocasion_id    INTEGER NOT NULL REFERENCES rec_ocasiones(id) ON DELETE CASCADE,
+    titulo        TEXT NOT NULL,
+    texto         TEXT NOT NULL,
+    tono          TEXT NOT NULL DEFAULT 'general' CHECK (tono IN ('personal','cercano','general')),
+    por_defecto   INTEGER NOT NULL DEFAULT 0,
+    orden         INTEGER NOT NULL DEFAULT 0
+  );
+
+  -- Lo enviado: una vez por persona, ocasión y año. Lo impide el índice único
+  -- y no un «comprobar antes de insertar» que dos pestañas se saltan.
+  CREATE TABLE IF NOT EXISTS rec_envios (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ocasion_id INTEGER NOT NULL REFERENCES rec_ocasiones(id) ON DELETE CASCADE,
+    persona_id INTEGER NOT NULL REFERENCES rec_personas(id) ON DELETE CASCADE,
+    anio       INTEGER NOT NULL,
+    canal      TEXT NOT NULL DEFAULT 'whatsapp',
+    texto      TEXT NOT NULL DEFAULT '',
+    mensaje    TEXT NOT NULL DEFAULT '',   -- título del mensaje del que se partió
+    hecho_en   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (ocasion_id, persona_id, anio)
+  );
+
+  -- El turno del aviso: un correo por ocasión y día, aunque el servidor se
+  -- reinicie o haya dos instancias.
+  CREATE TABLE IF NOT EXISTS rec_avisos (
+    ocasion_id INTEGER NOT NULL REFERENCES rec_ocasiones(id) ON DELETE CASCADE,
+    fecha      TEXT NOT NULL,
+    enviado_en DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (ocasion_id, fecha)
+  );
+
+  CREATE TABLE IF NOT EXISTS rec_ajustes (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+  );
+`);
+
+const SEMILLA = {
+  cumple: [
+    ['General', 'general', '¡Feliz cumpleaños, #nombre#! Te deseo que pases un día estupendo. Un saludo.'],
+    ['Cercano', 'cercano', '¡Muchas felicidades, #nombre#! Espero que pases un gran día y que lo celebres como te mereces. Un abrazo.'],
+    ['Muy personal', 'personal', '¡Felicidades, #nombre#! Me he acordado mucho de ti hoy. A ver si nos vemos pronto y lo celebramos. Un abrazo muy fuerte.']
+  ],
+  fecha: [
+    ['General', 'general', 'Hola, #nombre#. Te deseo lo mejor. Un saludo.'],
+    ['Cercano', 'cercano', '¡Hola, #nombre#! Me acuerdo de ti y te deseo lo mejor. Un abrazo.'],
+    ['Muy personal', 'personal', '#nombre#, un abrazo muy fuerte de mi parte. ¡A ver si nos vemos pronto!']
+  ]
+};
+function sembrarMensajes(ocasionId, tipo) {
+  const ins = db.prepare(
+    `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden) VALUES (?,?,?,?,1,?)`
+  );
+  SEMILLA[tipo].forEach(([titulo, tono, texto], i) => ins.run(ocasionId, titulo, texto, tono, i));
+}
+
+// La ocasión de los cumpleaños existe siempre, con dos mensajes de partida.
+if (!db.prepare(`SELECT 1 FROM rec_ocasiones WHERE tipo = 'cumple'`).get()) {
+  const id = db.prepare(
+    `INSERT INTO rec_ocasiones (tipo, nombre, hora) VALUES ('cumple', 'Cumpleaños', '08:30')`
+  ).run().lastInsertRowid;
+  sembrarMensajes(id, 'cumple');
+}
+
+// ─── Ajustes ─────────────────────────────────────────────────────────────────
+function ajuste(clave, porDefecto = '') {
+  const f = db.prepare(`SELECT valor FROM rec_ajustes WHERE clave = ?`).get(clave);
+  return f ? f.valor : porDefecto;
+}
+function guardarAjuste(clave, valor) {
+  db.prepare(
+    `INSERT INTO rec_ajustes (clave, valor) VALUES (?, ?)
+     ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor`
+  ).run(clave, String(valor));
+}
+
+// ─── Personas ────────────────────────────────────────────────────────────────
+const CAMPOS_PERSONA = ['nombre', 'apellidos', 'telefono', 'email', 'nac_dia', 'nac_mes', 'nac_anio',
+  'genero', 'tono', 'no_escribir', 'motivo', 'notas'];
+
+function personas() {
+  const filas = db.prepare(`SELECT * FROM rec_personas ORDER BY nombre COLLATE NOCASE, apellidos COLLATE NOCASE`).all();
+  const listas = db.prepare(`SELECT lista_id, persona_id FROM rec_lista_persona`).all();
+  const porPersona = new Map();
+  for (const l of listas) {
+    if (!porPersona.has(l.persona_id)) porPersona.set(l.persona_id, []);
+    porPersona.get(l.persona_id).push(l.lista_id);
+  }
+  for (const p of filas) p.listas = porPersona.get(p.id) || [];
+  return filas;
+}
+function persona(id) {
+  return db.prepare(`SELECT * FROM rec_personas WHERE id = ?`).get(id);
+}
+function ponerListas(personaId, listas) {
+  db.prepare(`DELETE FROM rec_lista_persona WHERE persona_id = ?`).run(personaId);
+  const ins = db.prepare(`INSERT OR IGNORE INTO rec_lista_persona (lista_id, persona_id) VALUES (?, ?)`);
+  for (const l of listas || []) ins.run(l, personaId);
+}
+const crearPersona = db.transaction((datos) => {
+  const id = db.prepare(
+    `INSERT INTO rec_personas (${CAMPOS_PERSONA.join(',')}) VALUES (${CAMPOS_PERSONA.map((c) => '@' + c).join(',')})`
+  ).run(datos).lastInsertRowid;
+  if (datos.listas) ponerListas(id, datos.listas);
+  return id;
+});
+const actualizarPersona = db.transaction((id, datos) => {
+  db.prepare(
+    `UPDATE rec_personas SET ${CAMPOS_PERSONA.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`
+  ).run({ ...datos, id });
+  if (datos.listas) ponerListas(id, datos.listas);
+});
+function borrarPersona(id) {
+  db.prepare(`DELETE FROM rec_personas WHERE id = ?`).run(id);
+}
+function ponerTono(id, tono) {
+  db.prepare(`UPDATE rec_personas SET tono = ? WHERE id = ?`).run(tono, id);
+}
+
+// ─── Listas ──────────────────────────────────────────────────────────────────
+function listas() {
+  return db.prepare(
+    `SELECT l.id, l.nombre, COUNT(lp.persona_id) AS personas
+       FROM rec_listas l LEFT JOIN rec_lista_persona lp ON lp.lista_id = l.id
+      GROUP BY l.id ORDER BY l.nombre COLLATE NOCASE`
+  ).all();
+}
+function crearLista(nombre) {
+  return db.prepare(`INSERT INTO rec_listas (nombre) VALUES (?)`).run(nombre).lastInsertRowid;
+}
+function renombrarLista(id, nombre) {
+  db.prepare(`UPDATE rec_listas SET nombre = ? WHERE id = ?`).run(nombre, id);
+}
+function borrarLista(id) {
+  db.prepare(`DELETE FROM rec_listas WHERE id = ?`).run(id);
+}
+const cambiarMiembros = db.transaction((listaId, ids, dentro) => {
+  const st = dentro
+    ? db.prepare(`INSERT OR IGNORE INTO rec_lista_persona (lista_id, persona_id) VALUES (?, ?)`)
+    : db.prepare(`DELETE FROM rec_lista_persona WHERE lista_id = ? AND persona_id = ?`);
+  for (const id of ids) st.run(listaId, id);
+});
+
+// ─── Ocasiones y mensajes ────────────────────────────────────────────────────
+function ocasiones() {
+  const filas = db.prepare(
+    `SELECT * FROM rec_ocasiones ORDER BY (tipo = 'cumple') DESC, mes, dia, nombre COLLATE NOCASE`
+  ).all();
+  const mensajes = db.prepare(`SELECT * FROM rec_mensajes ORDER BY orden, id`).all();
+  for (const o of filas) o.mensajes = mensajes.filter((m) => m.ocasion_id === o.id);
+  return filas;
+}
+function ocasion(id) {
+  return ocasiones().find((o) => o.id === Number(id)) || null;
+}
+const crearOcasion = db.transaction((d) => {
+  const id = db.prepare(
+    `INSERT INTO rec_ocasiones (tipo, nombre, mes, dia, anio, hora, lista_id, activa)
+     VALUES ('fecha', @nombre, @mes, @dia, @anio, @hora, @lista_id, @activa)`
+  ).run(d).lastInsertRowid;
+  sembrarMensajes(id, 'fecha');
+  return id;
+});
+function actualizarOcasion(id, d) {
+  db.prepare(
+    `UPDATE rec_ocasiones SET nombre = @nombre, mes = @mes, dia = @dia, anio = @anio,
+            hora = @hora, lista_id = @lista_id, activa = @activa WHERE id = @id`
+  ).run({ ...d, id });
+}
+function borrarOcasion(id) {
+  db.prepare(`DELETE FROM rec_ocasiones WHERE id = ? AND tipo = 'fecha'`).run(id);
+}
+
+// En cada ocasión, un mensaje por defecto por tono, y siempre alguno.
+function asegurarPorDefecto(ocasionId) {
+  for (const tono of ['personal', 'cercano', 'general']) {
+    const hay = db.prepare(`SELECT COUNT(*) AS n, SUM(por_defecto) AS d FROM rec_mensajes WHERE ocasion_id = ? AND tono = ?`).get(ocasionId, tono);
+    if (hay.n && !hay.d) {
+      db.prepare(
+        `UPDATE rec_mensajes SET por_defecto = 1
+          WHERE id = (SELECT id FROM rec_mensajes WHERE ocasion_id = ? AND tono = ? ORDER BY orden, id LIMIT 1)`
+      ).run(ocasionId, tono);
+    }
+  }
+}
+const guardarMensaje = db.transaction((ocasionId, d, id) => {
+  if (d.por_defecto) {
+    db.prepare(`UPDATE rec_mensajes SET por_defecto = 0 WHERE ocasion_id = ? AND tono = ?`).run(ocasionId, d.tono);
+  }
+  if (id) {
+    db.prepare(
+      `UPDATE rec_mensajes SET titulo = @titulo, texto = @texto, tono = @tono, por_defecto = @por_defecto
+        WHERE id = @id AND ocasion_id = @ocasion_id`
+    ).run({ ...d, id, ocasion_id: ocasionId });
+  } else {
+    const orden = db.prepare(`SELECT COALESCE(MAX(orden), -1) + 1 AS n FROM rec_mensajes WHERE ocasion_id = ?`).get(ocasionId).n;
+    id = db.prepare(
+      `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden)
+       VALUES (@ocasion_id, @titulo, @texto, @tono, @por_defecto, @orden)`
+    ).run({ ...d, ocasion_id: ocasionId, orden }).lastInsertRowid;
+  }
+  asegurarPorDefecto(ocasionId);
+  return id;
+});
+const borrarMensaje = db.transaction((ocasionId, id) => {
+  db.prepare(`DELETE FROM rec_mensajes WHERE id = ? AND ocasion_id = ?`).run(id, ocasionId);
+  asegurarPorDefecto(ocasionId);
+});
+
+// ─── Envíos ──────────────────────────────────────────────────────────────────
+// Lo ya apuntado no se pisa: si se vuelve a marcar, queda la primera vez.
+function apuntarEnvio(ocasionId, personaId, anio, canal, texto, mensaje) {
+  return db.prepare(
+    `INSERT OR IGNORE INTO rec_envios (ocasion_id, persona_id, anio, canal, texto, mensaje) VALUES (?,?,?,?,?,?)`
+  ).run(ocasionId, personaId, anio, canal || 'whatsapp', texto || '', mensaje || '').changes === 1;
+}
+function quitarEnvio(ocasionId, personaId, anio) {
+  db.prepare(`DELETE FROM rec_envios WHERE ocasion_id = ? AND persona_id = ? AND anio = ?`).run(ocasionId, personaId, anio);
+}
+function enviosDe(ocasionId, anio) {
+  return db.prepare(`SELECT * FROM rec_envios WHERE ocasion_id = ? AND anio = ?`).all(ocasionId, anio);
+}
+function historialDe(personaId) {
+  return db.prepare(
+    `SELECT e.id, e.ocasion_id, e.anio, e.canal, e.texto, e.mensaje, e.hecho_en, o.nombre AS ocasion, o.tipo
+       FROM rec_envios e JOIN rec_ocasiones o ON o.id = e.ocasion_id
+      WHERE e.persona_id = ? ORDER BY e.hecho_en DESC, e.id DESC`
+  ).all(personaId);
+}
+// Todo lo enviado, para el registro y para exportarlo.
+function registro() {
+  return db.prepare(
+    `SELECT e.id, e.persona_id, e.ocasion_id, e.anio, e.canal, e.texto, e.mensaje, e.hecho_en,
+            o.nombre AS ocasion, o.tipo, p.nombre, p.apellidos
+       FROM rec_envios e
+       JOIN rec_ocasiones o ON o.id = e.ocasion_id
+       JOIN rec_personas p ON p.id = e.persona_id
+      ORDER BY e.hecho_en DESC, e.id DESC`
+  ).all();
+}
+// Cuántas veces se ha escrito a cada persona, y cuántas por su cumpleaños.
+function recuentos() {
+  return db.prepare(
+    `SELECT e.persona_id, COUNT(*) AS total, SUM(o.tipo = 'cumple') AS cumples, MAX(e.hecho_en) AS ultima
+       FROM rec_envios e JOIN rec_ocasiones o ON o.id = e.ocasion_id GROUP BY e.persona_id`
+  ).all();
+}
+
+// ─── Turno del aviso ─────────────────────────────────────────────────────────
+function pedirTurnoDeAviso(ocasionId, fechaIso) {
+  return db.prepare(`INSERT OR IGNORE INTO rec_avisos (ocasion_id, fecha) VALUES (?, ?)`).run(ocasionId, fechaIso).changes === 1;
+}
+function avisoEnviado(ocasionId, fechaIso) {
+  return !!db.prepare(`SELECT 1 FROM rec_avisos WHERE ocasion_id = ? AND fecha = ?`).get(ocasionId, fechaIso);
+}
+
+module.exports = {
+  db, ajuste, guardarAjuste,
+  personas, persona, crearPersona, actualizarPersona, borrarPersona, ponerTono,
+  listas, crearLista, renombrarLista, borrarLista, cambiarMiembros,
+  ocasiones, ocasion, crearOcasion, actualizarOcasion, borrarOcasion,
+  guardarMensaje, borrarMensaje,
+  apuntarEnvio, quitarEnvio, enviosDe, historialDe, registro, recuentos,
+  pedirTurnoDeAviso, avisoEnviado
+};

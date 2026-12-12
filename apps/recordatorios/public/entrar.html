@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Recordatorios — Entrar</title>
+  <link rel="icon" type="image/svg+xml" href="/recordatorios/static/favicon.svg" />
+  <link rel="stylesheet" href="/recordatorios/static/app.css?v=1" />
+</head>
+<body class="entrar">
+  <form id="f" class="caja-entrar">
+    <h1>Recordatorios</h1>
+    <p class="apagado">Aquí hay nombres y teléfonos: se entra con contraseña.</p>
+    <label for="p">Contraseña</label>
+    <input id="p" type="password" autocomplete="current-password" autofocus required />
+    <p id="e" class="error" hidden></p>
+    <button class="btn primario" type="submit">Entrar</button>
+    <a class="volver" href="/">← Volver al hub</a>
+  </form>
+  <script>
+    document.getElementById('f').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const e = document.getElementById('e');
+      e.hidden = true;
+      const r = await fetch('/recordatorios/api/entrar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('p').value })
+      });
+      if (r.ok) return location.reload();
+      const j = await r.json().catch(() => ({}));
+      e.textContent = j.error || 'No se pudo entrar.';
+      e.hidden = false;
+    });
+  </script>
+</body>
+</html>

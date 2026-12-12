@@ -21,6 +21,7 @@
 ```
 jokin-tools/
 ├── apps/
+│   ├── recordatorios/      # Micro-app Recordatorios (cumpleaños y fechas)
 │   └── re-memory/          # Micro-app Re-memory
 │       ├── db.js            # SQLite schema + CRUD
 │       ├── routes.js        # Express router + API
@@ -182,6 +183,32 @@ La app estará disponible en `http://localhost:3000`.
 2. **Cron:** Los logs deben mostrar `[cron] Re-memory daily job scheduled (06:50 Europe/Madrid)`
 3. **Email:** Usa el endpoint `POST /re-memory/api/test-email/:id` para verificar SMTP
 4. **Dropbox:** Usa el botón "Exportar CSV" desde la app y verifica que el archivo aparece en Dropbox
+
+---
+
+## Recordatorios
+
+`/recordatorios` — cumpleaños y fechas señaladas (Año Nuevo…). Avisa por correo a la
+hora que se le diga y deja escribir por WhatsApp persona a persona: **nada se envía
+solo**, cada mensaje sale cuando se pulsa en WhatsApp.
+
+- **Personas**: nombre, apellidos, fecha de nacimiento, teléfono y el **tono** con el
+  que se le escribe (muy personal, cercano o general). Se pueden importar pegando
+  filas de Excel.
+- **Ocasiones**: «Cumpleaños» (el día de cada cual) y las fechas fijas que se creen,
+  cada una con su hora de aviso y, si se quiere, dirigida a una **lista** de personas.
+- **Mensajes**: varios por ocasión, editables, con uno por defecto para cada tono.
+  Marcadores: `#nombre#`, `#edad#` y `#` suelta para la vocal del género.
+- **La tanda**: una persona cada vez, con su mensaje a la vista; se puede cambiar
+  por otro o retocar antes de pulsar «Enviar por WhatsApp».
+- **Registro**: a quién se escribió, cuándo, por dónde y con qué texto; una vez por
+  persona, ocasión y año. Exportable a CSV.
+
+Necesita `RECORDATORIOS_PASSWORD` (mínimo 8 caracteres); sin ella no se abre. Usa
+las mismas variables SMTP, `EMAIL_TO` y `BASE_URL` que Re-memory. Los datos van en
+la base SQLite del volumen `/data` (tablas `rec_*`), nunca en el repositorio.
+
+Pruebas: `npm test`.
 
 ---
 

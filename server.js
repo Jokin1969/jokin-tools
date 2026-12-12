@@ -6,6 +6,9 @@ const fs = require('fs');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Railway va detrás de un proxy: sin esto req.ip es siempre la del proxy.
+app.set('trust proxy', 1);
+
 // ─── Ensure /data directories exist ─────────────────────────────────────────
 const dataDir = path.dirname(process.env.DB_PATH || '/data/jokin_tools.db');
 const uploadsDir = path.join(dataDir, 'uploads');
@@ -33,6 +36,10 @@ app.use('/src', express.static(path.join(__dirname, 'src')));
 const reMemoryRouter = require('./apps/re-memory/routes');
 app.use('/re-memory', reMemoryRouter);
 
+// ─── Recordatorios micro-app ─────────────────────────────────────────────────
+const recordatoriosRouter = require('./apps/recordatorios/routes');
+app.use('/recordatorios', recordatoriosRouter);
+
 // ─── Hub root ─────────────────────────────────────────────────────────────────
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'src', 'index.html'));
@@ -59,7 +66,7 @@ app.use((err, req, res, next) => {
 });
 
 // ─── Start ────────────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
+if (require.main === module) app.listen(PORT, () => {
   console.log(`[server] Jokin's Tools running on port ${PORT}`);
   console.log(`[server] DB path: ${process.env.DB_PATH || '/data/jokin_tools.db'}`);
   console.log(`[server] NODE_ENV: ${process.env.NODE_ENV || 'development'}`);
