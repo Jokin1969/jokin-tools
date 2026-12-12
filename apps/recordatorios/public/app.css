@@ -180,3 +180,4 @@ tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; curs
 .via-bloque { margin-top: 14px; border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px; background: #FAF7F0; }
 .via-bloque summary { cursor: pointer; font-weight: 600; }
 .via-bloque[open] summary { margin-bottom: 4px; }
+input.de-ficha { background: #F3EFE6; color: var(--apagado); }

@@ -231,3 +231,31 @@ test('a un menor se le escribe a través de otra persona: otro teléfono y otro 
   const h = (await j(await call('GET', `${R}/api/personas/${leo.id}/historial`, { user: U2 }))).body;
   assert.equal(h.length, 1);
 });
+
+test('el intermediario se puede elegir de la lista y su teléfono se lee siempre de su ficha', async () => {
+  const U3 = makeUser(store, 'elegir.rutas@test.com');
+  U3.cookie = `jt_sid=${store.createSession(U3.id).sid}`;
+  const oc = (await j(await call('GET', `${R}/api/ocasiones`, { user: U3 }))).body[0];
+  const alta = async (body) => (await j(await call('POST', `${R}/api/personas`, { user: U3, body }))).body.id;
+  const marta = await alta({ nombre: 'Marta', apellidos: 'Ruiz', telefono: '622333444', nacimiento: '01/03/1985' });
+  const sinTel = await alta({ nombre: 'Paco', nacimiento: '02/03/1980' });
+  const nino = { nombre: 'Leo', apellidos: 'Ruiz', nacimiento: '31/12/2015' };
+  // No vale alguien sin teléfono, ni de otro usuario, ni uno mismo.
+  assert.equal((await call('POST', `${R}/api/personas`, { user: U3, body: { ...nino, via_persona_id: sinTel } })).status, 400);
+  assert.equal((await call('POST', `${R}/api/personas`, { user: U3, body: { ...nino, via_persona_id: 999999 } })).status, 400);
+  const leo = await alta({ ...nino, via_persona_id: marta, via_relacion: 'su madre' });
+  assert.equal((await call('PUT', `${R}/api/personas/${leo}`, { user: U3, body: { ...nino, via_persona_id: leo } })).status, 400);
+
+  const anio = L.ahoraEnMadrid().anio;
+  const deLeo = async () => (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U3 }))).body.destinatarios.find((x) => x.id === leo);
+  assert.equal((await deLeo()).wa, '34622333444');
+  assert.deepEqual((await deLeo()).via, { nombre: 'Marta', relacion: 'su madre' });
+  // Marta cambia de número: vale también para Leo sin tocar su ficha.
+  assert.equal((await call('PUT', `${R}/api/personas/${marta}`, { user: U3, body: { nombre: 'Marta', apellidos: 'Ruiz', telefono: '699000111', nacimiento: '01/03/1985' } })).status, 200);
+  assert.equal((await deLeo()).wa, '34699000111');
+  // Si se borra a Marta, queda lo último que se guardó en la ficha de Leo.
+  assert.equal((await call('DELETE', `${R}/api/personas/${marta}`, { user: U3 })).status, 200);
+  const fichas = (await j(await call('GET', `${R}/api/personas`, { user: U3 }))).body;
+  assert.equal(fichas.find((x) => x.id === leo).via_persona_id, null);
+  assert.equal((await deLeo()).via.nombre, 'Marta');
+});

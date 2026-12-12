@@ -131,6 +131,9 @@ function columnaNueva(tabla, columna, definicion) {
 columnaNueva('rec_personas', 'via_nombre', `TEXT NOT NULL DEFAULT ''`);
 columnaNueva('rec_personas', 'via_relacion', `TEXT NOT NULL DEFAULT ''`);
 columnaNueva('rec_personas', 'via_telefono', `TEXT NOT NULL DEFAULT ''`);
+// Si el intermediario es otra persona de la lista, se apunta cuál: su nombre y
+// su teléfono se leen de SU ficha, así que si cambia de número vale para todos.
+columnaNueva('rec_personas', 'via_persona_id', `INTEGER`);
 // Los mensajes «para transmitir» son los que se mandan a ese intermediario.
 columnaNueva('rec_mensajes', 'via', `INTEGER NOT NULL DEFAULT 0`);
 // Los mensajes «redondos» salen solo en los cumpleaños redondos (18, 30, 40…).
@@ -226,8 +229,16 @@ function guardarAjuste(uid, clave, valor) {
 
 // ─── Personas ────────────────────────────────────────────────────────────────
 const CAMPOS_PERSONA = ['nombre', 'apellidos', 'telefono', 'email', 'nac_dia', 'nac_mes', 'nac_anio',
-  'genero', 'tono', 'no_escribir', 'motivo', 'notas', 'via_nombre', 'via_relacion', 'via_telefono'];
-const SIN_VIA = { via_nombre: '', via_relacion: '', via_telefono: '' };
+  'genero', 'tono', 'no_escribir', 'motivo', 'notas', 'via_nombre', 'via_relacion', 'via_telefono', 'via_persona_id'];
+const SIN_VIA = { via_nombre: '', via_relacion: '', via_telefono: '', via_persona_id: null };
+// El intermediario elegido de la lista manda sobre lo que se guardó al elegirlo.
+// Si esa persona ya no existe, queda lo guardado, como si se hubiera escrito a mano.
+function conIntermediario(p, buscar) {
+  if (!p || !p.via_persona_id) return p;
+  const q = buscar(p.via_persona_id);
+  if (q) { p.via_nombre = q.nombre; p.via_telefono = q.telefono; } else p.via_persona_id = null;
+  return p;
+}
 
 // Orden alfabético en español: Ángela va con la A y Óscar con la O (SQLite, por
 // su cuenta, manda las vocales con tilde al final).
@@ -247,10 +258,13 @@ function personas(uid) {
     porPersona.get(l.persona_id).push(l.lista_id);
   }
   for (const p of filas) p.listas = porPersona.get(p.id) || [];
+  const porId = new Map(filas.map((p) => [p.id, { nombre: p.nombre, telefono: p.telefono }]));
+  for (const p of filas) conIntermediario(p, (id) => porId.get(id));
   return filas;
 }
 function persona(uid, id) {
-  return db.prepare(`SELECT * FROM rec_personas WHERE id = ? AND user_id = ?`).get(id, uid);
+  const una = (i) => db.prepare(`SELECT * FROM rec_personas WHERE id = ? AND user_id = ?`).get(i, uid);
+  return conIntermediario(una(id), una);
 }
 // Solo se enlaza con listas del mismo usuario.
 function ponerListas(uid, personaId, listas) {

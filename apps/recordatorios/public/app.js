@@ -586,7 +586,7 @@ async function fichaPersona(p) {
   const resumenFelicitada = !p ? '' : felicitaciones.length
     ? `<p class="felicitada si">🎂 Felicitada por su cumpleaños <b>${felicitaciones.length} ${felicitaciones.length === 1 ? 'vez' : 'veces'}</b>: ${felicitaciones.map((h) => `${h.anio} <span class="apagado">(${esc(cuando(h.hecho_en))})</span>`).join(' · ')}</p>`
     : '<p class="felicitada no">Todavía no se le ha felicitado ningún cumpleaños.</p>';
-  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [], via_nombre: '', via_relacion: '', via_telefono: '' };
+  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [], via_nombre: '', via_relacion: '', via_telefono: '', via_persona_id: null };
   const caja = abrirModal(`
     <h3>${p ? esc(nombreDe(p)) : 'Añadir persona'}</h3>
     ${resumenFelicitada}
@@ -602,6 +602,8 @@ async function fichaPersona(p) {
     <details class="via-bloque" ${v.via_telefono ? 'open' : ''}>
       <summary>Se le escribe a través de otra persona ${v.via_telefono ? `<span class="pastilla azul">${esc(v.via_nombre)}</span>` : '<span class="apagado">· para menores o quien no tiene móvil</span>'}</summary>
       <p class="apagado" style="font-size:14px;margin:6px 0 0">El WhatsApp se manda a esa persona —su madre, su padre, un familiar— para que se lo transmita, con los mensajes «para transmitir». Déjalo vacío para escribirle directamente.</p>
+      <label>Elegirla entre mis personas</label>
+      <select id="f-via-persona" style="width:100%"><option value="">— No está en mi lista: la escribo a mano —</option>${estado.personas.filter((q) => !p || q.id !== p.id).map((q) => `<option value="${q.id}" data-nombre="${esc(q.nombre)}" data-telefono="${esc(q.telefono)}" ${v.via_persona_id === q.id ? 'selected' : ''}>${esc(nombreDe(q))}${q.telefono ? '' : ' (sin teléfono)'}</option>`).join('')}</select>
       <div class="fila"><div><label>A quién se le escribe (nombre)</label><input id="f-via-nombre" value="${esc(v.via_nombre || '')}" placeholder="Marta"></div>
         <div><label>Quién es</label><input id="f-via-relacion" value="${esc(v.via_relacion || '')}" placeholder="su madre" list="f-via-relaciones">
           <datalist id="f-via-relaciones"><option value="su madre"><option value="su padre"><option value="su abuela"><option value="su abuelo"><option value="su hermana"><option value="su hermano"><option value="su pareja"><option value="un familiar"></datalist></div>
@@ -621,12 +623,22 @@ async function fichaPersona(p) {
       nombre: $('#f-nombre').value, apellidos: $('#f-apellidos').value, nacimiento: $('#f-nac').value, telefono: $('#f-tel').value,
       email: $('#f-email').value, genero: $('#f-genero').value, tono: $('#f-tono').value, notas: $('#f-notas').value,
       no_escribir: $('#f-no').checked, motivo: $('#f-motivo').value,
-      via_nombre: $('#f-via-nombre').value, via_relacion: $('#f-via-relacion').value, via_telefono: $('#f-via-telefono').value,
+      via_nombre: $('#f-via-nombre').value, via_relacion: $('#f-via-relacion').value, via_telefono: $('#f-via-telefono').value, via_persona_id: $('#f-via-persona').value,
       listas: $$('[data-lista]', caja).filter((c) => c.checked).map((c) => Number(c.dataset.lista))
     };
     await api(p ? `/personas/${p.id}` : '/personas', { method: p ? 'PUT' : 'POST', body });
     cerrarModal(); avisar('Guardado.'); verPersonas();
   });
+  // Al elegir a alguien de la lista, su nombre y su teléfono vienen de su ficha
+  // y no se teclean; al volver a «a mano», se pueden escribir otra vez.
+  const elegirVia = (alCambiar) => {
+    const op = $('#f-via-persona', caja).selectedOptions[0];
+    const elegida = !!op.value;
+    if (elegida) { $('#f-via-nombre', caja).value = op.dataset.nombre; $('#f-via-telefono', caja).value = op.dataset.telefono; }
+    else if (alCambiar) { $('#f-via-nombre', caja).value = ''; $('#f-via-telefono', caja).value = ''; }
+    for (const id of ['#f-via-nombre', '#f-via-telefono']) { $(id, caja).readOnly = elegida; $(id, caja).classList.toggle('de-ficha', elegida); }
+  };
+  $('#f-via-persona', caja).onchange = () => elegirVia(true); elegirVia(false);
   if (p) $('#f-borrar', caja).onclick = intentar(async () => {
     if (await borrarPersona(p)) { cerrarModal(); verPersonas(); }
   });

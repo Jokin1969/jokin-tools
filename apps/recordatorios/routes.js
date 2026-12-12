@@ -156,7 +156,7 @@ router.get('/api/registro.csv', envolver((req, res, uid) => {
 }));
 
 // ─── Personas ────────────────────────────────────────────────────────────────
-function limpiarPersona(uid, b) {
+function limpiarPersona(uid, b, propioId = null) {
   const nombre = texto(b.nombre, 80);
   if (!nombre) throw fallo(400, 'Falta el nombre.');
   let nac = { dia: null, mes: null, anio: null };
@@ -170,6 +170,14 @@ function limpiarPersona(uid, b) {
   const listas = Array.isArray(b.listas) ? b.listas.map(Number).filter(Number.isInteger) : undefined;
   // Escribirle a través de otra persona pide, como mínimo, su nombre y su teléfono.
   const via = { via_nombre: texto(b.via_nombre, 80), via_relacion: texto(b.via_relacion, 80), via_telefono: L.telefonoBonito(texto(b.via_telefono, 40), d.ajuste(uid, 'prefijo', '34')) };
+  // Elegido de la lista: nombre y teléfono salen de la ficha de esa persona.
+  via.via_persona_id = null;
+  if (entero(b.via_persona_id)) {
+    const q = entero(b.via_persona_id) === propioId ? null : d.persona(uid, entero(b.via_persona_id));
+    if (!q) throw fallo(400, 'La persona elegida para transmitirlo no existe.');
+    if (!q.telefono) throw fallo(400, `${q.nombre} no tiene teléfono en su ficha: pónselo primero.`);
+    Object.assign(via, { via_persona_id: q.id, via_nombre: q.nombre, via_telefono: q.telefono });
+  }
   if ((via.via_nombre || via.via_relacion) && !via.via_telefono) throw fallo(400, 'Para escribirle a través de otra persona falta el teléfono de esa persona.');
   if (via.via_telefono && !via.via_nombre) throw fallo(400, 'Falta el nombre de la persona a la que se le escribe para que se lo transmita.');
   return {
@@ -200,7 +208,7 @@ router.post('/api/personas', envolver((req, res, uid) => {
   res.status(201).json({ id: Number(d.crearPersona(uid, { listas: [], ...limpiarPersona(uid, req.body || {}) })) });
 }));
 router.put('/api/personas/:id', envolver((req, res, uid) => {
-  if (!d.actualizarPersona(uid, Number(req.params.id), limpiarPersona(uid, req.body || {}))) throw fallo(404, 'No existe esa persona.');
+  if (!d.actualizarPersona(uid, Number(req.params.id), limpiarPersona(uid, req.body || {}, Number(req.params.id)))) throw fallo(404, 'No existe esa persona.');
   res.json({ ok: true });
 }));
 router.patch('/api/personas/:id/tono', envolver((req, res, uid) => {
