@@ -168,3 +168,4 @@ tr.omitida td:not(.acc) { opacity: .55; }
 .fijo .barra { margin-bottom: 8px; }
 @media (max-width: 640px), (max-height: 560px) { .fijo { position: static; box-shadow: none; } }
 .cabecera { background: var(--bg); }
+#p-estado .barra { margin-bottom: 8px; min-height: 38px; }

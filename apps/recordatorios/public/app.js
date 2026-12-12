@@ -293,6 +293,7 @@ async function verPersonas() {
       <button class="btn" data-accion="importar">Importar</button>
       <button class="btn primario" data-accion="persona">Añadir persona</button>
     </div>
+    <div id="p-estado"></div>
     </div>
     <div id="p-tabla"></div>`;
   ajustarFijo();
@@ -481,15 +482,18 @@ function tablaPersonas() {
   for (const id of [...estado.omitidas]) if (!vivas.has(id)) estado.omitidas.delete(id);
   const nOmitidas = estado.omitidas.size;
   if (!nOmitidas) estado.verOmitidas = false;
-  $('#p-tabla').innerHTML = `
+  // El recuento y los controles de marcadas y omitidas van en el bloque fijo.
+  const destino = $('#p-a-lista') ? $('#p-a-lista').value : '';
+  $('#p-estado').innerHTML = `
     <div class="barra"><span class="apagado">${filas.length} de ${estado.personas.length} personas</span>
       ${nOmitidas ? `<span class="pastilla ambar">${nOmitidas} ${nOmitidas === 1 ? 'omitida' : 'omitidas'}</span>
         <button class="btn enlace" id="p-ver-omitidas">${estado.verOmitidas ? 'Esconderlas' : 'Verlas'}</button>
         <button class="btn enlace" id="p-recuperar">Recuperar todas</button>` : ''}
       ${marcadas.size ? `<span class="hueco"></span><span>${marcadas.size} marcadas:</span>
-        <select id="p-a-lista"><option value="">Elegir lista…</option>${estado.listas.map((l) => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select>
+        <select id="p-a-lista"><option value="">Elegir lista…</option>${estado.listas.map((l) => `<option value="${l.id}" ${String(l.id) === destino ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('')}</select>
         <button class="btn" data-accion="meter">Añadir a la lista</button><button class="btn" data-accion="sacar">Quitar de la lista</button>` : ''}
-    </div>
+    </div>`;
+  $('#p-tabla').innerHTML = `
     <div class="tabla-ancha"><table>
       <thead><tr><th><input type="checkbox" id="p-todas" ${filas.length && filas.every((p) => marcadas.has(p.id)) ? 'checked' : ''}></th>
         <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
