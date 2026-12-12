@@ -200,8 +200,84 @@ function parsearImportacion(texto) {
   return { filas, errores };
 }
 
+// ─── Importar un vCard (.vcf) ────────────────────────────────────────────────
+// Lo que exportan Contactos de iPhone/Mac, Google y Android. De cada tarjeta se
+// toma el nombre, los apellidos, el móvil, el correo y el cumpleaños.
+
+function qpDecodificar(texto) {
+  const bytes = [];
+  const t = texto.replace(/=\r?\n/g, '');
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(t.slice(i + 1, i + 3))) { bytes.push(parseInt(t.slice(i + 1, i + 3), 16)); i += 2; }
+    else bytes.push(...Buffer.from(t[i], 'utf8'));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+const vcTexto = (v) => String(v || '').replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim();
+const vcPartes = (v) => String(v || '').split(/(?<!\\);/).map(vcTexto);
+
+// 1970-03-12, 19700312, --0312, --03-12 (sin año) y el 1604 con el que Apple
+// marca «sin año».
+function fechaDeVCard(valor, params) {
+  const v = String(valor || '').trim().split('T')[0];
+  let m = v.match(/^(\d{4})-?(\d{2})-?(\d{2})$/);
+  let anio = null, mes, dia;
+  if (m) { anio = Number(m[1]); mes = Number(m[2]); dia = Number(m[3]); }
+  else {
+    m = v.match(/^--(\d{2})-?(\d{2})$/);
+    if (!m) return parseFecha(v);
+    mes = Number(m[1]); dia = Number(m[2]);
+  }
+  if (anio === 1604 || /OMIT-YEAR/i.test(params) || (anio != null && anio < 1900)) anio = null;
+  return fechaValida(dia, mes, anio) ? { dia, mes, anio } : null;
+}
+
+function parsearVCard(texto) {
+  // Las líneas largas vienen partidas: la continuación empieza por espacio o tabulador.
+  const lineas = String(texto || '').replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  const filas = [], errores = [];
+  let c = null, n = 0;
+  for (let i = 0; i < lineas.length; i++) {
+    let linea = lineas[i];
+    if (/^BEGIN:VCARD/i.test(linea)) { c = { tels: [] }; n++; continue; }
+    if (!c) continue;
+    if (/^END:VCARD/i.test(linea)) {
+      const nombre = c.nombre || c.fn || '';
+      if (!nombre) errores.push({ linea: n, error: 'Tarjeta sin nombre' });
+      else {
+        const movil = c.tels.find((t) => t.movil) || c.tels[0];
+        filas.push({
+          nombre, apellidos: c.nombre ? (c.apellidos || '') : '',
+          telefono: movil ? movil.numero : '', email: c.email || '', genero: c.genero || null,
+          nac_dia: c.nac ? c.nac.dia : null, nac_mes: c.nac ? c.nac.mes : null, nac_anio: c.nac ? c.nac.anio : null
+        });
+      }
+      c = null; continue;
+    }
+    const corte = linea.indexOf(':');
+    if (corte < 0) continue;
+    const cabecera = linea.slice(0, corte);
+    let valor = linea.slice(corte + 1);
+    const [clave, ...resto] = cabecera.split(';');
+    const prop = clave.replace(/^[^.]*\./, '').toUpperCase();   // «item1.TEL» es TEL
+    const params = resto.join(';');
+    if (/QUOTED-PRINTABLE/i.test(params)) {
+      while (/=$/.test(valor) && i + 1 < lineas.length) valor = valor.slice(0, -1) + lineas[++i];
+      valor = qpDecodificar(valor);
+    }
+    if (prop === 'N') { const p = vcPartes(valor); c.apellidos = p[0] || ''; c.nombre = [p[1], p[2]].filter(Boolean).join(' '); }
+    else if (prop === 'FN') c.fn = vcTexto(valor);
+    else if (prop === 'TEL' && valor.trim()) c.tels.push({ numero: valor.replace(/^tel:/i, '').trim(), movil: /CELL|MOBILE|IPHONE/i.test(params) });
+    else if (prop === 'EMAIL' && !c.email) c.email = vcTexto(valor);
+    else if (prop === 'BDAY') c.nac = fechaDeVCard(valor, params);
+    else if (prop === 'GENDER') c.genero = /^F/i.test(valor) ? 'f' : /^M/i.test(valor) ? 'm' : null;
+  }
+  return { filas, errores };
+}
+const esVCard = (texto) => /^\s*BEGIN:VCARD/i.test(String(texto || ''));
+
 module.exports = {
   ZONA, esBisiesto, diaDelCumple, edadQueCumple, fechaValida, parseFecha,
   vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, ahoraEnMadrid, sumarDias,
-  horaValida, generoDe, parsearImportacion
+  horaValida, generoDe, parsearImportacion, parsearVCard, esVCard
 };

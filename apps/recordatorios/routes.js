@@ -196,10 +196,15 @@ router.patch('/api/personas/:id/tono', envolver((req, res, uid) => {
 }));
 router.delete('/api/personas/:id', envolver((req, res, uid) => { d.borrarPersona(uid, Number(req.params.id)); res.json({ ok: true }); }));
 
-// Importar pegando una tabla. Con probar=true solo dice qué entraría.
+// Importar pegando una tabla o subiendo un vCard (.vcf). Con probar=true solo
+// dice qué entraría.
 router.post('/api/personas/importar', envolver((req, res, uid) => {
   const b = req.body || {};
-  const { filas, errores } = L.parsearImportacion(texto(b.texto, 500000));
+  const crudo = texto(b.texto, 900000);
+  let { filas, errores } = L.esVCard(crudo) ? L.parsearVCard(crudo) : L.parsearImportacion(crudo);
+  // De una agenda entera suelen interesar solo quienes tienen cumpleaños puesto.
+  const sinFecha = filas.filter((f) => !f.nac_mes).length;
+  if (b.solo_con_fecha) filas = filas.filter((f) => f.nac_mes);
   const prefijo = d.ajuste(uid, 'prefijo', '34');
   const clave = (p) => L.telefonoWa(p.telefono, prefijo) || `${p.nombre}|${p.apellidos}`.toLowerCase();
   const ya = new Set(d.personas(uid).map(clave));
@@ -217,7 +222,7 @@ router.post('/api/personas/importar', envolver((req, res, uid) => {
       }
     })();
   }
-  res.json({ nuevas: b.probar ? nuevas : nuevas.length, repetidas: repetidas.length, errores, hecho: !b.probar });
+  res.json({ nuevas: b.probar ? nuevas : nuevas.length, repetidas: repetidas.length, sinFecha, errores, hecho: !b.probar });
 }));
 
 // ─── Listas ──────────────────────────────────────────────────────────────────

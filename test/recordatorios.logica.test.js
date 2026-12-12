@@ -58,3 +58,30 @@ test('importar: con cabecera, sin ella, y con errores', () => {
   assert.strictEqual(sin.filas[0].nac_anio, null);
   assert.strictEqual(sin.errores.length, 2);
 });
+
+test('vCard: iPhone, Google y Android antiguo; móvil preferido y cumpleaños con y sin año', () => {
+  const vcf = [
+    'BEGIN:VCARD', 'VERSION:3.0', 'N:García López;Ana María;;;', 'FN:Ana María García López',
+    'TEL;type=HOME;type=VOICE:944 00 00 00', 'item1.TEL;type=CELL;type=pref:+34 600 11 22 33',
+    'EMAIL;type=INTERNET:ana@example.com', 'BDAY:1966-12-31', 'PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQ',
+    ' AAAQABAAD/2wBD', 'NOTE:No debe entrar', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'N:Pérez;Luis;;;', 'TEL;type=CELL:611222333',
+    'BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:4.0', 'FN:Marta Ruiz', 'N:Ruiz\\; de la Torre;Marta;;;', 'TEL;VALUE=uri;TYPE=cell:tel:+33612345678',
+    'BDAY:--0312', 'GENDER:F', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:2.1', 'N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Etxeberr=C3=ADa;I=C3=B1aki;;;',
+    'TEL;CELL:622333444', 'BDAY:19800305', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'FN:Fontanería Paco', 'TEL:944111222', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'TEL:600000000', 'END:VCARD'
+  ].join('\r\n');
+  assert.ok(L.esVCard(vcf) && !L.esVCard('Nombre\tApellidos'));
+  const { filas, errores } = L.parsearVCard(vcf);
+  assert.deepStrictEqual(filas[0], { nombre: 'Ana María', apellidos: 'García López', telefono: '+34 600 11 22 33', email: 'ana@example.com', genero: null, nac_dia: 31, nac_mes: 12, nac_anio: 1966 });
+  assert.deepStrictEqual([filas[1].nombre, filas[1].nac_dia, filas[1].nac_mes, filas[1].nac_anio], ['Luis', 29, 2, null]);
+  assert.deepStrictEqual([filas[2].apellidos, filas[2].telefono, filas[2].genero, filas[2].nac_dia, filas[2].nac_mes, filas[2].nac_anio], ['Ruiz; de la Torre', '+33612345678', 'f', 12, 3, null]);
+  assert.deepStrictEqual([filas[3].nombre, filas[3].apellidos, filas[3].nac_anio], ['Iñaki', 'Etxeberría', 1980]);
+  assert.deepStrictEqual([filas[4].nombre, filas[4].apellidos, filas[4].nac_mes], ['Fontanería Paco', '', null]);
+  assert.strictEqual(filas.length, 5);
+  assert.strictEqual(errores.length, 1);
+  assert.ok(!JSON.stringify(filas).includes('No debe entrar'));
+});

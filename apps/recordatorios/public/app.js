@@ -402,24 +402,57 @@ async function fichaPersona(p) {
   });
 }
 
+// De un vCard solo sale del navegador lo que se usa: las fotos y las notas de
+// la agenda no se envían al servidor.
+function vcardReducido(texto) {
+  const sirve = /^(?:[^:;.]*\.)?(BEGIN|END|N|FN|TEL|EMAIL|BDAY|GENDER)(?:[;:])/i;
+  const lineas = texto.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  const fuera = [];
+  for (let i = 0; i < lineas.length; i++) {
+    let l = lineas[i];
+    const qp = /QUOTED-PRINTABLE/i.test(l.split(':')[0]);
+    while (qp && /=$/.test(l) && i + 1 < lineas.length) l = l.slice(0, -1) + lineas[++i];
+    if (sirve.test(l)) fuera.push(l);
+  }
+  return fuera.join('\n');
+}
+
 function ventanaImportar() {
   const caja = abrirModal(`
     <h3>Importar personas</h3>
-    <p class="apagado">Pega aquí las filas copiadas de Excel (o un CSV). Con cabecera se reconocen las columnas por su nombre;
-      sin ella, el orden es: <b>nombre, apellidos, teléfono, fecha de nacimiento, correo, género</b>.</p>
-    <textarea id="i-texto" rows="9" placeholder="Nombre&#9;Apellidos&#9;Teléfono&#9;Nacimiento"></textarea>
+    <p class="apagado"><b>Desde un vCard:</b> exporta los contactos (en iPhone o Mac, «Exportar vCard»; en Google Contactos, «Exportar → vCard») y elige aquí el fichero <span class="mono">.vcf</span>.
+      Se toman el nombre, los apellidos, el móvil, el correo y el cumpleaños; las fotos y las notas no salen de tu equipo.</p>
+    <input type="file" id="i-fichero" accept=".vcf,.vcard,text/vcard,text/x-vcard">
+    <p class="apagado" style="margin-top:14px"><b>O pegando una tabla</b> copiada de Excel. Con cabecera se reconocen las columnas por su nombre;
+      sin ella, el orden es: nombre, apellidos, teléfono, fecha de nacimiento, correo, género.</p>
+    <textarea id="i-texto" rows="6" placeholder="Nombre&#9;Apellidos&#9;Teléfono&#9;Nacimiento"></textarea>
     <div class="fila"><div><label>Tono para todas</label><select id="i-tono">${Object.entries(TONOS).map(([k, t]) => `<option value="${k}" ${k === 'general' ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div><label>Meterlas en la lista</label><select id="i-lista"><option value="">Ninguna</option>${estado.listas.map((l) => `<option value="${l.id}">${esc(l.nombre)}</option>`).join('')}</select></div></div>
+    <label style="font-family:inherit;font-size:15px;color:inherit"><input type="checkbox" id="i-confecha"> Solo quienes tienen fecha de nacimiento</label>
     <div id="i-previa"></div>
     <div class="modal-pie"><button class="btn" id="i-cancelar">Cancelar</button><button class="btn" id="i-probar">Comprobar</button>
       <button class="btn primario" id="i-hacer" disabled>Importar</button></div>`, true);
-  const cuerpo = (probar) => ({ texto: $('#i-texto').value, tono: $('#i-tono').value, lista_id: $('#i-lista').value, probar });
+  let vcard = null;
+  const cuerpo = (probar) => ({ texto: vcard || $('#i-texto').value, tono: $('#i-tono').value, lista_id: $('#i-lista').value, solo_con_fecha: $('#i-confecha').checked, probar });
+  const caduca = () => { $('#i-hacer').disabled = true; };
   $('#i-cancelar', caja).onclick = cerrarModal;
-  $('#i-texto', caja).oninput = () => { $('#i-hacer').disabled = true; };
+  $('#i-texto', caja).oninput = () => { vcard = null; $('#i-fichero').value = ''; caduca(); };
+  $('#i-confecha', caja).onchange = caduca;
+  $('#i-fichero', caja).onchange = intentar(async (e) => {
+    const f = e.target.files[0];
+    caduca();
+    if (!f) { vcard = null; return; }
+    vcard = vcardReducido(await f.text());
+    if (!/^BEGIN:VCARD/i.test(vcard)) { vcard = null; throw new Error('Ese fichero no parece un vCard (.vcf).'); }
+    if (vcard.length > 850000) { vcard = null; throw new Error('Son demasiados contactos para una sola vez: expórtalos en dos tandas.'); }
+    $('#i-texto').value = '';
+    $('#i-confecha').checked = true;      // de una agenda entera, lo habitual
+    $('#i-probar').click();
+  });
   $('#i-probar', caja).onclick = intentar(async () => {
     const r = await api('/personas/importar', { method: 'POST', body: cuerpo(true) });
-    $('#i-previa').innerHTML = `<p><b>${r.nuevas.length}</b> personas nuevas · ${r.repetidas} ya estaban · ${r.errores.length} líneas con error</p>
-      ${r.errores.map((e) => `<p class="error">Línea ${e.linea}: ${esc(e.error)}</p>`).join('')}
+    $('#i-previa').innerHTML = `<p><b>${r.nuevas.length}</b> personas nuevas · ${r.repetidas} ya estaban · ${r.sinFecha} sin fecha de nacimiento${$('#i-confecha').checked && r.sinFecha ? ' (no entran)' : ''} · ${r.errores.length} con error</p>
+      ${r.errores.slice(0, 5).map((e) => `<p class="error">${vcard ? 'Tarjeta' : 'Línea'} ${e.linea}: ${esc(e.error)}</p>`).join('')}
       ${r.nuevas.length ? `<div class="tabla-ancha"><table><thead><tr><th>Nombre</th><th>Apellidos</th><th>Teléfono</th><th>Nacimiento</th><th>Correo</th></tr></thead><tbody>${r.nuevas.slice(0, 8).map((p) =>
         `<tr><td>${esc(p.nombre)}</td><td>${esc(p.apellidos)}</td><td class="mono">${esc(p.telefono)}</td><td class="mono">${esc(fechaNac(p))}</td><td>${esc(p.email)}</td></tr>`).join('')}</tbody></table></div>
         ${r.nuevas.length > 8 ? `<p class="apagado">… y ${r.nuevas.length - 8} más.</p>` : ''}` : ''}`;

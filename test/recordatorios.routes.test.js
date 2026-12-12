@@ -166,3 +166,19 @@ test('mensajes: se editan, uno por defecto por tono, y no se toca la ocasión de
   assert.equal((await call('DELETE', `${R}/api/ocasiones/${oc.id}`, { user: A })).status, 200);
   assert.ok((await j(await call('GET', `${R}/api/ocasiones`, { user: A }))).body.some((o) => o.tipo === 'cumple'), 'la de cumpleaños no se borra');
 });
+
+test('importar un vCard: solo quienes tienen cumpleaños, y sin repetir a quien ya está', async () => {
+  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'N:Lasa;Jon;;;', 'TEL;type=CELL:655000111', 'BDAY:1975-06-20', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'FN:Taller Mecánico', 'TEL:944000111', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'N:Sanz;Pepa;;;', 'TEL;type=CELL:+34 611 000 111', 'BDAY:1970-01-01', 'END:VCARD'].join('\r\n');
+  const antes = (await j(await call('GET', `${R}/api/personas`, { user: A }))).body.length;
+  const p = await j(await call('POST', `${R}/api/personas/importar`, { user: A, body: { texto: vcf, solo_con_fecha: true, probar: true } }));
+  assert.deepEqual(p.body.nuevas.map((x) => x.nombre), ['Jon']);   // Pepa ya estaba (mismo móvil); el taller no tiene fecha
+  assert.equal(p.body.repetidas, 1);
+  assert.equal(p.body.sinFecha, 1);
+  assert.equal((await j(await call('GET', `${R}/api/personas`, { user: A }))).body.length, antes, 'probar no guarda');
+  const h = await j(await call('POST', `${R}/api/personas/importar`, { user: A, body: { texto: vcf, solo_con_fecha: true } }));
+  assert.equal(h.body.nuevas, 1);
+  const jon = (await j(await call('GET', `${R}/api/personas`, { user: A }))).body.find((x) => x.nombre === 'Jon');
+  assert.deepEqual([jon.apellidos, jon.nac_dia, jon.nac_mes, jon.nac_anio], ['Lasa', 20, 6, 1975]);
+});
