@@ -133,6 +133,9 @@ columnaNueva('rec_personas', 'via_relacion', `TEXT NOT NULL DEFAULT ''`);
 columnaNueva('rec_personas', 'via_telefono', `TEXT NOT NULL DEFAULT ''`);
 // Los mensajes «para transmitir» son los que se mandan a ese intermediario.
 columnaNueva('rec_mensajes', 'via', `INTEGER NOT NULL DEFAULT 0`);
+// Los mensajes «redondos» salen solo en los cumpleaños redondos (18, 30, 40…).
+columnaNueva('rec_mensajes', 'redondo', `INTEGER NOT NULL DEFAULT 0`);
+const SEMILLA_REDONDA = '¡Muchísimas felicidades, #nombre#! #edad# años no se cumplen todos los días: espero que lo celebres a lo grande. Un abrazo muy fuerte.';
 
 const SEMILLA_VIA = {
   cumple: '¡Hola, #destinatario#! Hoy es el cumpleaños de #nombre#. ¿Le das un abrazo muy fuerte de mi parte y le dices que le deseo un día estupendo? ¡Muchas gracias!',
@@ -156,6 +159,8 @@ function sembrarMensajes(ocasionId, tipo) {
   );
   SEMILLA[tipo].forEach(([titulo, tono, texto], i) => ins.run(ocasionId, titulo, texto, tono, i));
   sembrarVia(ocasionId, tipo);
+  sembrarRedondo(ocasionId, tipo);
+  db.prepare(`INSERT OR IGNORE INTO rec_ajustes (user_id, clave, valor) VALUES (0, ?, '1')`).run(`redondo-sembrado-${ocasionId}`);
 }
 // Toda ocasión tiene al menos un mensaje «para transmitir».
 function sembrarVia(ocasionId, tipo) {
@@ -165,8 +170,24 @@ function sembrarVia(ocasionId, tipo) {
     `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden, via) VALUES (?, 'Para transmitir', ?, 'general', 1, ?, 1)`
   ).run(ocasionId, SEMILLA_VIA[tipo] || SEMILLA_VIA.fecha, orden);
 }
-// Las ocasiones que ya existían antes de haber mensajes «para transmitir».
-for (const o of db.prepare(`SELECT id, tipo FROM rec_ocasiones`).all()) sembrarVia(o.id, o.tipo);
+// Los cumpleaños tienen además un mensaje para los años redondos.
+function sembrarRedondo(ocasionId, tipo) {
+  if (tipo !== 'cumple') return;
+  if (db.prepare(`SELECT 1 FROM rec_mensajes WHERE ocasion_id = ? AND redondo = 1`).get(ocasionId)) return;
+  const orden = db.prepare(`SELECT COALESCE(MAX(orden), -1) + 1 AS n FROM rec_mensajes WHERE ocasion_id = ?`).get(ocasionId).n;
+  db.prepare(
+    `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden, redondo) VALUES (?, 'Cumpleaños redondo', ?, 'general', 1, ?, 1)`
+  ).run(ocasionId, SEMILLA_REDONDA, orden);
+}
+// Las ocasiones que ya existían antes de haber estos mensajes. Solo la primera
+// vez: si luego se borra el mensaje redondo, no vuelve a aparecer por su cuenta.
+for (const o of db.prepare(`SELECT id, tipo FROM rec_ocasiones`).all()) {
+  sembrarVia(o.id, o.tipo);
+  if (!db.prepare(`SELECT 1 FROM rec_ajustes WHERE user_id = 0 AND clave = ?`).get(`redondo-sembrado-${o.id}`)) {
+    sembrarRedondo(o.id, o.tipo);
+    db.prepare(`INSERT OR IGNORE INTO rec_ajustes (user_id, clave, valor) VALUES (0, ?, '1')`).run(`redondo-sembrado-${o.id}`);
+  }
+}
 
 // La ocasión de los cumpleaños existe siempre para quien usa la app: se crea,
 // con sus tres mensajes de partida, la primera vez que entra.
@@ -338,31 +359,31 @@ function borrarOcasion(uid, id) {
 // En cada ocasión, un mensaje por defecto por tono, y siempre alguno. Los
 // directos y los «para transmitir» llevan cada grupo su por defecto.
 function asegurarPorDefecto(ocasionId) {
-  for (const via of [0, 1]) for (const tono of ['personal', 'cercano', 'general']) {
-    const hay = db.prepare(`SELECT COUNT(*) AS n, SUM(por_defecto) AS d FROM rec_mensajes WHERE ocasion_id = ? AND tono = ? AND via = ?`).get(ocasionId, tono, via);
+  for (const redondo of [0, 1]) for (const via of [0, 1]) for (const tono of ['personal', 'cercano', 'general']) {
+    const hay = db.prepare(`SELECT COUNT(*) AS n, SUM(por_defecto) AS d FROM rec_mensajes WHERE ocasion_id = ? AND tono = ? AND via = ? AND redondo = ?`).get(ocasionId, tono, via, redondo);
     if (hay.n && !hay.d) {
       db.prepare(
         `UPDATE rec_mensajes SET por_defecto = 1
-          WHERE id = (SELECT id FROM rec_mensajes WHERE ocasion_id = ? AND tono = ? AND via = ? ORDER BY orden, id LIMIT 1)`
-      ).run(ocasionId, tono, via);
+          WHERE id = (SELECT id FROM rec_mensajes WHERE ocasion_id = ? AND tono = ? AND via = ? AND redondo = ? ORDER BY orden, id LIMIT 1)`
+      ).run(ocasionId, tono, via, redondo);
     }
   }
 }
 const guardarMensaje = db.transaction((ocasionId, datos, id) => {
-  const d = { ...datos, via: datos.via ? 1 : 0 };
+  const d = { ...datos, via: datos.via ? 1 : 0, redondo: datos.redondo ? 1 : 0 };
   if (d.por_defecto) {
-    db.prepare(`UPDATE rec_mensajes SET por_defecto = 0 WHERE ocasion_id = ? AND tono = ? AND via = ?`).run(ocasionId, d.tono, d.via);
+    db.prepare(`UPDATE rec_mensajes SET por_defecto = 0 WHERE ocasion_id = ? AND tono = ? AND via = ? AND redondo = ?`).run(ocasionId, d.tono, d.via, d.redondo);
   }
   if (id) {
     db.prepare(
-      `UPDATE rec_mensajes SET titulo = @titulo, texto = @texto, tono = @tono, por_defecto = @por_defecto, via = @via
+      `UPDATE rec_mensajes SET titulo = @titulo, texto = @texto, tono = @tono, por_defecto = @por_defecto, via = @via, redondo = @redondo
         WHERE id = @id AND ocasion_id = @ocasion_id`
     ).run({ ...d, id, ocasion_id: ocasionId });
   } else {
     const orden = db.prepare(`SELECT COALESCE(MAX(orden), -1) + 1 AS n FROM rec_mensajes WHERE ocasion_id = ?`).get(ocasionId).n;
     id = db.prepare(
-      `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden, via)
-       VALUES (@ocasion_id, @titulo, @texto, @tono, @por_defecto, @orden, @via)`
+      `INSERT INTO rec_mensajes (ocasion_id, titulo, texto, tono, por_defecto, orden, via, redondo)
+       VALUES (@ocasion_id, @titulo, @texto, @tono, @por_defecto, @orden, @via, @redondo)`
     ).run({ ...d, ocasion_id: ocasionId, orden }).lastInsertRowid;
   }
   asegurarPorDefecto(ocasionId);

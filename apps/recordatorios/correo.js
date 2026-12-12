@@ -4,6 +4,7 @@
 
 const nodemailer = require('nodemailer');
 const d = require('./db');
+const L = require('./logica');
 const { testigo } = require('./testigo');
 const authStore = require('../auth/store');
 
@@ -55,7 +56,7 @@ function construir(ocasion, fecha, destinatarios) {
   if (pendientes.length <= MAX_TARJETAS) {
     cuerpo = pendientes.map((p) => {
       const enlace = `${baseUrl()}/recordatorios/enviar/${testigo(ocasion.id, p.id, fecha.anio)}`;
-      const edad = p.edad != null ? ` · cumple ${p.edad}${p.edad && p.edad % 10 === 0 ? ' 🎉 cambia de década' : ''}` : '';
+      const edad = p.edad != null ? ` · cumple ${p.edad}${L.esRedondo(p.edad) ? (p.edad === 18 ? ' 🎉 mayoría de edad' : ' 🎉 cambia de década') : ''}` : '';
       const nota = p.notas ? `<div style="background:#FFF4D6;border-left:3px solid #C8860A;padding:8px 10px;margin:8px 0;font-size:14px"><b>Antes de escribirle:</b> ${esc(p.notas)}</div>` : '';
       const accion = p.tieneWhatsapp
         ? boton(enlace, 'Enviar por WhatsApp', '#1FA855')

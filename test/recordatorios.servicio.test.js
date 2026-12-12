@@ -32,9 +32,15 @@ test('cumpleaños: sale quien cumple ese día, con su edad y el mensaje de su to
   const dest = S.destinatarios(U, d.ocasion(U, cumple.id), dia);
   assert.deepStrictEqual(dest.map((x) => x.id), [ana]);
   assert.strictEqual(dest[0].edad, 60);
-  assert.strictEqual(dest[0].mensaje, 'Muy personal');
-  assert.match(dest[0].texto, /^¡Felicidades, Ana!/);
+  // Cumple 60, que es redondo: le sale el mensaje de los cumpleaños redondos…
+  assert.strictEqual(dest[0].mensaje, 'Cumpleaños redondo');
+  assert.match(dest[0].texto, /^¡Muchísimas felicidades, Ana! 60 años/);
   assert.strictEqual(dest[0].wa, '34600111222');
+  // …y al año siguiente, con 61, vuelve el de su tono.
+  const sig = S.destinatarios(U, d.ocasion(U, cumple.id), { anio: 2027, mes: 12, dia: 31, iso: '2027-12-31' });
+  assert.strictEqual(sig[0].edad, 61);
+  assert.strictEqual(sig[0].mensaje, 'Muy personal');
+  assert.match(sig[0].texto, /^¡Felicidades, Ana!/);
 });
 
 test('quien nació un 29 de febrero sale el 28 en año no bisiesto', () => {
@@ -149,4 +155,23 @@ test('el mensaje por defecto distingue a quien se le escribe a través de otra p
   assert.strictEqual(S.mensajePara(o2, directo).via, 0);
   assert.strictEqual(L.resolverFrase(S.mensajePara(o2, menor).texto, menor, 11), 'Hola, Marta: un beso a Leo, que cumple 11.');
   assert.ok(o2.mensajes.filter((m) => !m.via).every((m) => m.por_defecto));
+});
+
+test('en un cumpleaños redondo sale el mensaje redondo, y el resto de los años no', () => {
+  const uid = makeUser(store, 'redondo.rec@test.com').id;
+  d.asegurarUsuario(uid);
+  const o = d.ocasiones(uid).find((x) => x.tipo === 'cumple');
+  const ana = { ...base, nombre: 'Ana', tono: 'personal' };
+  for (const edad of [18, 30, 50, 100]) assert.strictEqual(S.mensajePara(o, ana, edad).redondo, 1, `a los ${edad}`);
+  for (const edad of [17, 19, 49, 51, 0, null]) assert.strictEqual(S.mensajePara(o, ana, edad).redondo, 0, `a los ${edad}`);
+  assert.strictEqual(S.mensajePara(o, ana, 49).tono, 'personal');
+  assert.strictEqual(L.resolverFrase(S.mensajePara(o, ana, 50).texto, ana, 50).startsWith('¡Muchísimas felicidades, Ana! 50 años'), true);
+  // A quien va por intermediario no le sale el redondo directo: sigue el «para transmitir».
+  const leo = { ...base, nombre: 'Leo', via_nombre: 'Marta', via_telefono: '622333444' };
+  assert.strictEqual(S.mensajePara(o, leo, 18).via, 1);
+  // Si se borra el mensaje redondo, a los 50 vuelve el de su tono.
+  d.borrarMensaje(o.id, o.mensajes.find((m) => m.redondo).id);
+  const o2 = d.ocasiones(uid).find((x) => x.tipo === 'cumple');
+  assert.strictEqual(S.mensajePara(o2, ana, 50).tono, 'personal');
+  assert.strictEqual(S.mensajePara(o2, ana, 50).redondo, 0);
 });

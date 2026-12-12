@@ -14,10 +14,15 @@ const TONOS = ['personal', 'cercano', 'general'];
 const porOtro = (p) => !!String((p && p.via_telefono) || '').trim();
 // El teléfono al que de verdad se manda el WhatsApp.
 const telefonoDe = (p) => (porOtro(p) ? p.via_telefono : p.telefono);
-function mensajePara(ocasion, persona) {
+// En un cumpleaños redondo (18, 30, 40…) mandan los mensajes «redondos» si
+// los hay; el resto de los años esos mensajes no salen nunca por defecto.
+function mensajePara(ocasion, persona, edad = null) {
   const todos = ocasion.mensajes || [];
   const suyos = todos.filter((m) => !!m.via === porOtro(persona));
-  const ms = suyos.length ? suyos : todos;
+  const grupo = suyos.length ? suyos : todos;
+  const redondos = L.esRedondo(edad) ? grupo.filter((m) => m.redondo) : [];
+  const corrientes = grupo.filter((m) => !m.redondo);
+  const ms = redondos.length ? redondos : corrientes.length ? corrientes : grupo;
   const de = (tono) => ms.find((m) => m.tono === tono && m.por_defecto) || ms.find((m) => m.tono === tono);
   return de(persona.tono) || de('general') || ms[0] || null;
 }
@@ -46,7 +51,7 @@ function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
       : (!ocasion.lista_id || p.listas.includes(ocasion.lista_id)))
     .map((p) => {
       const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(p.nac_anio, fecha.anio) : null;
-      const m = mensajePara(ocasion, p);
+      const m = mensajePara(ocasion, p, edad);
       const e = enviados.get(p.id);
       return {
         id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,

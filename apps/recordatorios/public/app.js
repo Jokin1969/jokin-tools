@@ -203,9 +203,9 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
     const x = cola[i];
     const hechos = cola.filter((c) => c.enviado).length;
     if (x._texto == null) { x._texto = x.enviado ? x.enviado.texto || x.texto : x.texto; x._mid = x.mensaje_id; }
-    const suyos = t.ocasion.mensajes.filter((m) => !!m.via === !!x.via);
+    const suyos = t.ocasion.mensajes.filter((m) => !!m.via === !!x.via && (!m.redondo || esRedondo(x.edad)));
     const opciones = (suyos.length ? suyos : t.ocasion.mensajes).map((m) =>
-      `<button data-mid="${m.id}" class="${m.id === x._mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${esc(m.titulo)}</button>`).join('');
+      `<button data-mid="${m.id}" class="${m.id === x._mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${m.redondo ? '🎉 ' : ''}${esc(m.titulo)}</button>`).join('');
     caja.innerHTML = `
       <div class="caja-cab"><h3>${esc(t.ocasion.nombre)}</h3><span class="apagado">${i + 1} de ${cola.length} · ${hechos} enviados</span><span class="hueco"></span>
         <button class="btn enlace" data-t="cerrar">Cerrar</button></div>
@@ -413,7 +413,8 @@ function personasFiltradas() {
 }
 
 // Las décadas redondas (30, 40, 50…) se señalan para poder mencionarlo en el mensaje.
-const decada = (edad) => (edad && edad % 10 === 0 ? ` <span class="pastilla decada" title="Cumple una década redonda: quizá quieras decirlo en el mensaje">🎉 cambia de década: ${edad}</span>` : '');
+const esRedondo = (edad) => Number.isInteger(edad) && edad > 0 && (edad === 18 || edad % 10 === 0);
+const decada = (edad) => (!esRedondo(edad) ? '' : ` <span class="pastilla decada" title="Cumpleaños redondo: le sale por defecto el mensaje de cumpleaños redondo">🎉 ${edad === 18 ? 'mayoría de edad: 18' : `cambia de década: ${edad}`}</span>`);
 const ICONO_ASA = '<svg viewBox="0 0 16 24" width="12" height="18" fill="currentColor"><circle cx="4" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 let arrastradas = [];   // ids de las personas que se están arrastrando ahora
 // Las tarjetas de listas y la barra de búsqueda se quedan pegadas bajo la
@@ -737,6 +738,7 @@ async function verOcasiones() {
         <button class="btn" data-accion="probar" data-id="${o.id}" title="Manda ahora el correo de aviso de hoy">Mandarme el aviso</button>
         <button class="btn" data-accion="ocasion" data-id="${o.id}">Editar</button></div>
       ${o.mensajes.map((m) => `<div class="mensaje"><div class="caja-cab"><b>${esc(m.titulo)}</b> ${pastillaTono(m.tono)}
+          ${m.redondo ? '<span class="pastilla decada" title="Sale por defecto solo cuando cumple 18, 30, 40, 50…">🎉 Cumpleaños redondo</span>' : ''}
           ${m.via ? '<span class="pastilla azul" title="Se manda a otra persona (su madre, su padre…) para que se lo transmita">Para transmitir</span>' : ''}
           ${m.por_defecto ? '<span class="pastilla hecho">Por defecto para ese tono</span>' : ''}<span class="hueco"></span>
           <button class="btn enlace" data-accion="mensaje" data-ocasion="${o.id}" data-id="${m.id}">Editar</button>
@@ -777,25 +779,27 @@ function ventanaOcasion(o) {
 
 function ventanaMensaje(ocasionId, id) {
   const o = estado.ocasiones.find((x) => x.id === ocasionId);
-  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0, via: 0 };
+  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0, via: 0, redondo: 0 };
   const caja = abrirModal(`
     <h3>${id ? 'Editar mensaje' : 'Nuevo mensaje'} · ${esc(o.nombre)}</h3>
     <div class="fila"><div><label>Título (solo lo ves tú)</label><input id="m-titulo" value="${esc(m.titulo)}" placeholder="Para la familia"></div>
       <div><label>Tono</label><select id="m-tono">${Object.entries(TONOS).map(([k, t]) => `<option value="${k}" ${m.tono === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <label>Texto</label><textarea id="m-texto" rows="5">${esc(m.texto)}</textarea>
     <p class="apagado" style="font-size:14px;margin:6px 0">Así queda: <span id="m-f"></span><br>y así: <span id="m-m"></span></p>
-    <label class="casilla"><input type="checkbox" id="m-via" ${m.via ? 'checked' : ''}> Es «para transmitir»: se manda a otra persona (su madre, su padre…) para que se lo diga <span class="apagado">· usa #destinatario#</span></label>
+    ${o.tipo === 'cumple' ? `<label class="casilla"><input type="checkbox" id="m-redondo" ${m.redondo ? 'checked' : ''}> 🎉 Es para cumpleaños redondos: sale solo cuando cumple 18, 30, 40, 50… <span class="apagado">· usa #edad#</span></label>` : ''}
+    <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-via" ${m.via ? 'checked' : ''}> Es «para transmitir»: se manda a otra persona (su madre, su padre…) para que se lo diga <span class="apagado">· usa #destinatario#</span></label>
     <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-defecto" ${m.por_defecto ? 'checked' : ''}> Es el que sale por defecto para las personas de este tono</label>
     <div class="modal-pie"><button class="btn" id="m-cancelar">Cancelar</button><button class="btn primario" id="m-guardar">Guardar</button></div>`);
   const previa = () => {
     const via = $('#m-via').checked ? { nombre: 'Marta' } : null;
-    $('#m-f').textContent = resolver($('#m-texto').value, { nombre: 'Ana', genero: 'f', edad: via ? 10 : 50, via });
-    $('#m-m').textContent = resolver($('#m-texto').value, { nombre: 'Luis', genero: 'm', edad: via ? 10 : 50, via });
+    const redondo = $('#m-redondo') && $('#m-redondo').checked;
+    $('#m-f').textContent = resolver($('#m-texto').value, { nombre: 'Ana', genero: 'f', edad: via ? (redondo ? 18 : 11) : (redondo ? 50 : 47), via });
+    $('#m-m').textContent = resolver($('#m-texto').value, { nombre: 'Luis', genero: 'm', edad: via ? (redondo ? 10 : 9) : (redondo ? 40 : 52), via });
   };
-  $('#m-texto', caja).oninput = previa; $('#m-via', caja).onchange = previa; previa();
+  $('#m-texto', caja).oninput = previa; $('#m-via', caja).onchange = previa; if ($('#m-redondo', caja)) $('#m-redondo', caja).onchange = previa; previa();
   $('#m-cancelar', caja).onclick = cerrarModal;
   $('#m-guardar', caja).onclick = intentar(async () => {
-    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked, via: $('#m-via').checked };
+    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked, via: $('#m-via').checked, redondo: !!($('#m-redondo') && $('#m-redondo').checked) };
     await api(`/ocasiones/${ocasionId}/mensajes${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body });
     cerrarModal(); avisar('Mensaje guardado.'); verOcasiones();
   });

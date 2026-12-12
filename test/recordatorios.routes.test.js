@@ -55,7 +55,9 @@ test('al entrar existe la ocasión de cumpleaños con un mensaje por tono', asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.length, 1);
   assert.equal(r.body[0].tipo, 'cumple');
-  assert.deepEqual(r.body[0].mensajes.filter((m) => !m.via).map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  assert.deepEqual(r.body[0].mensajes.filter((m) => !m.via && !m.redondo).map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  // …otro para los cumpleaños redondos…
+  assert.equal(r.body[0].mensajes.filter((m) => m.redondo).length, 1);
   // …y uno más «para transmitir», para quien recibe el mensaje a través de otra persona.
   assert.equal(r.body[0].mensajes.filter((m) => m.via).length, 1);
   assert.ok(r.body[0].mensajes.every((m) => m.por_defecto));

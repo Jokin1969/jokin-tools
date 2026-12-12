@@ -21,6 +21,12 @@ function edadQueCumple(anioNacimiento, anio) {
   return edad >= 0 && edad < 130 ? edad : null;
 }
 
+// Los cumpleaños «redondos», que piden un mensaje aparte: la mayoría de edad
+// y cada cambio de década.
+function esRedondo(edad) {
+  return Number.isInteger(edad) && edad > 0 && (edad === 18 || edad % 10 === 0);
+}
+
 function fechaValida(dia, mes, anio) {
   if (!Number.isInteger(dia) || !Number.isInteger(mes)) return false;
   if (mes < 1 || mes > 12 || dia < 1) return false;
@@ -331,7 +337,7 @@ function parsearVCard(texto) {
 const esVCard = (texto) => /^\s*BEGIN:VCARD/i.test(String(texto || ''));
 
 module.exports = {
-  ZONA, esBisiesto, diaDelCumple, edadQueCumple, fechaValida, parseFecha,
+  ZONA, esBisiesto, diaDelCumple, edadQueCumple, esRedondo, fechaValida, parseFecha,
   vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, paisDelTelefono, telefonoBonito, ahoraEnMadrid, sumarDias,
   horaValida, generoDe, parsearImportacion, parsearVCard, esVCard
 };

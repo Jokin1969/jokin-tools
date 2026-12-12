@@ -45,7 +45,7 @@ router.get('/enviar/:testigo', limiteDelBoton, (req, res) => {
     return res.status(409).send(pagina('No escribirle', '<h2>No se le escribe</h2><p>Esta persona está marcada como «no escribirle». No se ha abierto WhatsApp.</p>'));
   }
   const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(persona.nac_anio, t.anio) : null;
-  const m = S.mensajePara(ocasion, persona);
+  const m = S.mensajePara(ocasion, persona, edad);
   const texto = m ? L.resolverFrase(m.texto, persona, edad) : '';
   const enlace = L.enlaceWa(S.telefonoDe(persona), texto, d.ajuste(uid, 'prefijo', '34'));
   if (!enlace) return res.status(409).send(pagina('Sin teléfono', '<h2>No tiene un teléfono válido</h2><p>Corrígelo en Recordatorios.</p>'));
@@ -292,7 +292,7 @@ router.delete('/api/ocasiones/:id', envolver((req, res, uid) => { d.borrarOcasio
 function limpiarMensaje(b) {
   const titulo = texto(b.titulo, 80), cuerpo = texto(b.texto, 4000);
   if (!titulo || !cuerpo) throw fallo(400, 'El mensaje necesita título y texto.');
-  return { titulo, texto: cuerpo, tono: S.TONOS.includes(b.tono) ? b.tono : 'general', por_defecto: b.por_defecto ? 1 : 0, via: b.via ? 1 : 0 };
+  return { titulo, texto: cuerpo, tono: S.TONOS.includes(b.tono) ? b.tono : 'general', por_defecto: b.por_defecto ? 1 : 0, via: b.via ? 1 : 0, redondo: b.redondo ? 1 : 0 };
 }
 router.post('/api/ocasiones/:id/mensajes', envolver((req, res, uid) => {
   const o = ocasionDe(uid, req.params.id);
