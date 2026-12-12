@@ -208,3 +208,10 @@ input.de-ficha { background: #F3EFE6; color: var(--apagado); }
 .tarjeta-lista.color-lista.activa { border-color: var(--lc-texto); box-shadow: 0 0 0 2px var(--lc-texto); }
 tr.grupo.color-lista td { background: var(--lc-fondo); color: var(--lc-texto); border-bottom-color: var(--lc-borde); }
 tr.grupo.color-lista[data-clave]:hover td { background: var(--lc-borde); }
+
+/* Pastilla de lista en el listado: al pulsarla se saca a la persona de esa lista */
+button.pastilla.quitar-lista { font-family: var(--mono); cursor: pointer; line-height: inherit; }
+button.pastilla.quitar-lista .equis { margin-left: 6px; opacity: .45; font-weight: 700; }
+button.pastilla.quitar-lista:hover { background: #F6D5CF; border-color: #C0503E; color: #8A2A1B; text-decoration: line-through; }
+button.pastilla.quitar-lista:hover .equis { opacity: 1; text-decoration: none; display: inline-block; }
+button.pastilla.quitar-lista:disabled { opacity: .5; cursor: progress; }

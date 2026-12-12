@@ -478,7 +478,7 @@ function tablaPersonas() {
   const filas = personasFiltradas();
   const marcadas = estado.marcadas;
   const selTono = (p) => `<select data-tono="${p.id}">${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${p.tono === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
-  const nombresListas = (p) => p.listas.map((id) => estado.listas.find((l) => l.id === id)).filter(Boolean).map((l) => `<span class="pastilla${colorLista(l.id)}">${esc(l.nombre)}</span>`).join(' ');
+  const nombresListas = (p) => p.listas.map((id) => estado.listas.find((l) => l.id === id)).filter(Boolean).map((l) => `<button type="button" class="pastilla quitar-lista${colorLista(l.id)}" data-quitar-de="${l.id}" data-persona="${p.id}" title="Pulsa para sacar a ${esc(p.nombre)} de la lista «${esc(l.nombre)}»">${esc(l.nombre)}<span class="equis" aria-hidden="true">×</span></button>`).join(' ');
   const enLista = (p) => {
     const nombres = p.listas.map((id) => (estado.listas.find((l) => l.id === id) || {}).nombre).filter(Boolean);
     return nombres.length ? ` <span class="en-lista" title="Ya está en: ${esc(nombres.join(', '))}" aria-label="Ya está en: ${esc(nombres.join(', '))}">✓</span>` : '';
@@ -539,6 +539,18 @@ function tablaPersonas() {
         <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th></th></tr></thead>
       <tbody>${cuerpoTabla || '<tr><td colspan="9" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
+  $$('[data-quitar-de]').forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const lista = estado.listas.find((l) => l.id === Number(b.dataset.quitarDe));
+    const p = estado.personas.find((x) => x.id === Number(b.dataset.persona));
+    if (!lista || !p) return;
+    b.disabled = true;
+    try {
+      await api(`/listas/${lista.id}/personas`, { method: 'POST', body: { ids: [p.id], dentro: false } });
+      avisar(`${p.nombre} ya no está en «${lista.nombre}».`);
+      verPersonas();
+    } catch (err) { b.disabled = false; avisar(err.message || 'No se pudo quitar de la lista.', true); }
+  }));
   $$('[data-omitir]').forEach((o) => o.addEventListener('click', () => {
     const id = Number(o.dataset.omitir);
     estado.omitidas.has(id) ? estado.omitidas.delete(id) : estado.omitidas.add(id);
