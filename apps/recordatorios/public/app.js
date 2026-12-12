@@ -199,49 +199,71 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
   caja.dataset.fijo = '1';
   const cerrar = () => { delete caja.dataset.fijo; cerrarModal(); ir(estado.vista); };
 
+  // Los caminos por los que se puede felicitar a alguien: a la propia persona,
+  // a quien se lo transmite (su padre, su madre…) y a un grupo. Cada uno lleva
+  // su mensaje; se elige uno, se ve el texto y se envía.
+  function caminosDe(x) {
+    if (x._caminos) return x._caminos;
+    const redondoVale = (m) => !m.redondo || esRedondo(x.edad);
+    const lista = [];
+    if (x.wa) lista.push({ id: 'directo', canal: 'whatsapp', wa: x.wa, rotulo: `A ${x.nombre}`, boton: `Enviar por WhatsApp a ${x.nombre}`, texto: x.texto, mid: x.mensaje_id, vale: (m) => !m.grupo && !m.via && redondoVale(m) });
+    if (x.via && x.via.wa) lista.push({ id: 'via', canal: 'via', wa: x.via.wa, rotulo: `A ${x.via.nombre}${x.via.relacion ? `, ${x.via.relacion}` : ''}`, boton: `Enviar por WhatsApp a ${x.via.nombre}`, texto: x.via.texto, mid: x.via.mensaje_id, vale: (m) => !m.grupo && !!m.via && redondoVale(m) });
+    if (x.grupo) lista.push({ id: 'grupo', canal: 'grupo', wa: '', rotulo: `Al grupo «${x.grupo.nombre}»`, boton: `Enviar al grupo «${x.grupo.nombre}»`, texto: x.grupo.texto, mid: x.grupo.mensaje_id, vale: (m) => !!m.grupo });
+    // Sin teléfono por ningún lado: se ve el mensaje, pero no hay a dónde enviarlo.
+    if (!lista.length) lista.push({ id: 'nada', canal: 'otro', wa: null, rotulo: '', boton: '', texto: x.texto, mid: x.mensaje_id, vale: (m) => !m.grupo && !m.via && redondoVale(m) });
+    // Lo que ya consta enviado se enseña tal como salió, en su camino.
+    const hecho = x.enviado && lista.find((c) => c.canal === x.enviado.canal);
+    if (hecho && x.enviado.texto) hecho.texto = x.enviado.texto;
+    // De entrada, el que se preparó en la ficha: por el intermediario si lo hay.
+    x._camino = (hecho || lista.find((c) => c.id === 'via') || lista[0]).id;
+    x._caminos = lista;
+    return lista;
+  }
+  const caminoDe = (x) => caminosDe(x).find((c) => c.id === x._camino);
+
   function pintar() {
     const x = cola[i];
     const hechos = cola.filter((c) => c.enviado).length;
-    if (x._texto == null) { x._texto = x.enviado ? x.enviado.texto || x.texto : x.texto; x._mid = x.mensaje_id; }
-    const suyos = t.ocasion.mensajes.filter((m) => !m.grupo && !!m.via === !!x.via && (!m.redondo || esRedondo(x.edad)));
-    const opciones = (suyos.length ? suyos : t.ocasion.mensajes.filter((m) => !m.grupo)).map((m) =>
-      `<button data-mid="${m.id}" class="${m.id === x._mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${m.redondo ? '🎉 ' : ''}${esc(m.titulo)}</button>`).join('');
+    const caminos = caminosDe(x), c = caminoDe(x);
+    const suyos = t.ocasion.mensajes.filter(c.vale);
+    const opciones = suyos.map((m) =>
+      `<button data-mid="${m.id}" class="${m.id === c.mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${m.redondo ? '🎉 ' : ''}${esc(m.titulo)}</button>`).join('');
     caja.innerHTML = `
       <div class="caja-cab"><h3>${esc(t.ocasion.nombre)}</h3><span class="apagado">${i + 1} de ${cola.length} · ${hechos} enviados</span><span class="hueco"></span>
         <button class="btn enlace" data-t="cerrar">Cerrar</button></div>
       <div class="tanda-progreso"><i style="width:${Math.round(hechos / cola.length * 100)}%"></i></div>
       <div class="tanda-nombre">${esc(nombreDe(x))}${bandera(x.pais)}</div>
       <div class="apagado">${pastillaTono(x.tono)}${x.edad != null ? ` · cumple <b>${x.edad}</b> años` : ''}${decada(x.edad)}${x.telefono ? ` · <span class="mono">${esc(x.telefono)}</span>` : ''}</div>
-      ${x.via ? `<div class="nota-previa via">Se le escribe a <b>${esc(x.via.nombre)}</b>${x.via.relacion ? ` (${esc(x.via.relacion)})` : ''} para que se lo transmita.</div>` : ''}
       ${x.notas ? `<div class="nota-previa"><b>Antes de escribirle:</b> ${esc(x.notas)}</div>` : ''}
-      ${x.enviado ? `<div class="nota-previa" style="background:#DDF3E4;border-color:#1FA855">Ya consta enviado el ${esc(cuando(x.enviado.hecho_en))}.</div>` : ''}
-      <label>${x.via ? `Qué mensaje le mando a ${esc(x.via.nombre)}` : 'Qué mensaje le mando'}</label>
+      ${x.enviado ? `<div class="nota-previa" style="background:#DDF3E4;border-color:#1FA855">Ya consta enviado el ${esc(cuando(x.enviado.hecho_en))}${{ via: ', a través de otra persona', grupo: ', en el grupo' }[x.enviado.canal] || ''}.</div>` : ''}
+      ${caminos.length > 1 ? `<label>A quién se lo mando</label>
+        <div class="caminos">${caminos.map((k) => `<button data-camino="${k.id}" class="${k.id === c.id ? 'activa' : ''}">${k.id === 'grupo' ? ICONO_GRUPO + ' ' : ''}${esc(k.rotulo)}</button>`).join('')}</div>` : ''}
+      ${c.id === 'via' ? `<div class="nota-previa via">Se le escribe a <b>${esc(x.via.nombre)}</b>${x.via.relacion ? ` (${esc(x.via.relacion)})` : ''} para que se lo transmita.</div>` : ''}
+      ${c.id === 'grupo' ? `<div class="nota-previa via">WhatsApp se abre con este texto ya escrito; el grupo lo eliges tú allí.</div>` : ''}
+      <label>Qué mensaje mando</label>
       <div class="opciones">${opciones}</div>
-      <textarea id="t-texto" rows="5">${esc(x._texto)}</textarea>
+      <textarea id="t-texto" rows="${c.id === 'grupo' ? 3 : 5}">${esc(c.texto)}</textarea>
       <div class="tanda-acciones">
-        ${x.wa ? `<a class="btn verde grande" id="t-wa" target="_blank" rel="noopener" href="#">${x.enviado ? 'Abrir WhatsApp otra vez' : x.via ? `Enviar por WhatsApp a ${esc(x.via.nombre)}` : 'Enviar por WhatsApp'}</a>`
+        ${c.wa != null ? `<a class="btn ${c.id === 'grupo' ? 'azul' : 'verde'} grande" id="t-wa" target="_blank" rel="noopener" href="#">${x.enviado ? 'Abrir WhatsApp otra vez' : esc(c.boton)}</a>`
                : `<span class="pastilla ambar">No tiene un teléfono válido</span>`}
-        ${x.grupo ? `<a class="btn azul grande" id="t-grupo" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(x.grupo.texto)}" title="Se abre WhatsApp con el mensaje escrito; el grupo lo eliges tú allí">Enviar al grupo «${esc(x.grupo.nombre)}»</a>` : ''}
         ${x.enviado ? `<button class="btn peligro" data-t="deshacer">Quitar del registro</button>`
                     : `<button class="btn" data-t="otro">Ya le escribí por otro sitio</button>`}
       </div>
-      ${x.grupo ? `<p class="apagado" style="font-size:14px;margin:8px 0 0">Al grupo irá: «${esc(x.grupo.texto)}». WhatsApp se abre con ese texto y el grupo lo eliges allí.</p>` : ''}
       <div class="modal-pie">
         <button class="btn" data-t="ant" ${i === 0 ? 'disabled' : ''}>← Anterior</button>
         <span class="hueco"></span>
         <button class="btn" data-t="sig">${i === cola.length - 1 ? 'Terminar' : 'Siguiente →'}</button>
       </div>`;
     const ta = $('#t-texto', caja), wa = $('#t-wa', caja);
-    const enlazar = () => { x._texto = ta.value; if (wa) wa.href = `https://wa.me/${x.wa}?text=${encodeURIComponent(ta.value)}`; };
+    const enlazar = () => { c.texto = ta.value; if (wa) wa.href = `https://wa.me/${c.wa}?text=${encodeURIComponent(ta.value)}`; };
     ta.addEventListener('input', enlazar); enlazar();
   }
 
-  const titulo = (x) => (t.ocasion.mensajes.find((m) => m.id === x._mid) || {}).titulo || '';
+  const titulo = (mid) => (t.ocasion.mensajes.find((m) => m.id === mid) || {}).titulo || '';
   async function apuntar(x, canal) {
-    const alGrupo = canal === 'grupo';
-    const texto = alGrupo ? x.grupo.texto : x._texto;
-    await api('/envios', { method: 'POST', body: { ocasion_id: t.ocasion.id, persona_id: x.id, anio: t.fecha.anio, canal, texto, mensaje: alGrupo ? x.grupo.mensaje : titulo(x) } });
-    if (!x.enviado) x.enviado = { hecho_en: new Date().toISOString().slice(0, 19).replace('T', ' '), canal, texto };
+    const c = caminoDe(x);
+    await api('/envios', { method: 'POST', body: { ocasion_id: t.ocasion.id, persona_id: x.id, anio: t.fecha.anio, canal, texto: c.texto, mensaje: titulo(c.mid) } });
+    if (!x.enviado) x.enviado = { hecho_en: new Date().toISOString().slice(0, 19).replace('T', ' '), canal, texto: c.texto };
   }
   const avanzar = () => {
     const sig = cola.findIndex((c, k) => k > i && !c.enviado);
@@ -251,19 +273,18 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
 
   caja.onclick = intentar(async (e) => {
     const x = cola[i];
+    const cam = e.target.closest('[data-camino]');
+    if (cam) { x._camino = cam.dataset.camino; return pintar(); }
     const op = e.target.closest('[data-mid]');
     if (op) {
       const m = t.ocasion.mensajes.find((mm) => mm.id === Number(op.dataset.mid));
-      x._mid = m.id; x._texto = resolver(m.texto, x);
+      const c = caminoDe(x);
+      c.mid = m.id; c.texto = resolver(m.texto, x);
       return pintar();
     }
-    // El enlace verde abre WhatsApp por sí mismo; aquí solo se apunta.
+    // El botón abre WhatsApp por sí mismo; aquí solo se apunta, por el camino elegido.
     if (e.target.closest('#t-wa')) {
-      await apuntar(x, 'whatsapp');
-      return avanzar();
-    }
-    if (e.target.closest('#t-grupo')) {
-      await apuntar(x, 'grupo');
+      await apuntar(x, caminoDe(x).canal);
       return avanzar();
     }
     const a = e.target.closest('[data-t]');
@@ -432,6 +453,7 @@ function ajustarFijo() {
   if (cab) document.documentElement.style.setProperty('--alto-cabecera', `${cab.offsetHeight}px`);
 }
 window.addEventListener('resize', ajustarFijo);
+const ICONO_RELEVO = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h9"/><path d="M10 7l5 5-5 5"/><path d="M20 5v14"/></svg>';
 const ICONO_GRUPO = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.6"/><path d="M17 14.2a5 5 0 0 1 4.6 5.3"/></svg>';
 const ICONO_OJO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.5 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
@@ -457,7 +479,7 @@ function tablaPersonas() {
   };
   const fila = (p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}${estado.omitidas.has(p.id) ? ' omitida' : ''}">
         <td class="col-asa"><span class="asa" draggable="true" data-asa="${p.id}" title="Arrastra hasta la tarjeta de una lista">${ICONO_ASA}</span><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
-        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}${p.grupo ? ` <span class="en-grupo" title="Se le felicita en el grupo: ${esc(p.grupo)}" aria-label="Se le felicita en el grupo: ${esc(p.grupo)}">${ICONO_GRUPO}</span>` : ''}
+        <td class="col-nombre"><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}${enLista(p)}${p.via_telefono ? ` <span class="por-otro" title="Se le escribe a través de ${esc(p.via_nombre)}${p.via_relacion ? ` (${esc(p.via_relacion)})` : ''}" aria-label="Se le escribe a través de ${esc(p.via_nombre)}">${ICONO_RELEVO}</span>` : ''}${p.grupo ? ` <span class="en-grupo" title="Se le felicita en el grupo: ${esc(p.grupo)}" aria-label="Se le felicita en el grupo: ${esc(p.grupo)}">${ICONO_GRUPO}</span>` : ''}
             ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
         <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
         <td>${p.edad != null ? p.edad : ''}</td>

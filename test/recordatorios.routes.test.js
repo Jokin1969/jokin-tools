@@ -221,14 +221,19 @@ test('a un menor se le escribe a través de otra persona: otro teléfono y otro 
   const anio = L.ahoraEnMadrid().anio;
   const t = (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U2 }))).body;
   const leo = t.destinatarios.find((x) => x.id === alta.body.id);
-  assert.deepEqual(leo.via, { nombre: 'Marta', relacion: 'su madre' });
-  assert.equal(leo.wa, '34622333444');
-  assert.equal(leo.tieneWhatsapp, true);
-  assert.match(leo.texto, /^¡Hola, Marta! Hoy es el cumpleaños de Leo\./);
-  assert.ok(oc.mensajes.find((m) => m.id === leo.mensaje_id).via);
+  // Leo no tiene teléfono: no hay camino directo, solo el de su madre.
+  assert.equal(leo.wa, null);
+  assert.equal(leo.tieneWhatsapp, false);
+  assert.equal(leo.via.nombre, 'Marta');
+  assert.equal(leo.via.relacion, 'su madre');
+  assert.equal(leo.via.wa, '34622333444');
+  assert.match(leo.via.texto, /^¡Hola, Marta! Hoy es el cumpleaños de Leo\./);
+  assert.ok(oc.mensajes.find((m) => m.id === leo.via.mensaje_id).via);
+  // El mensaje directo, si algún día tiene teléfono, sería el suyo y no el de su madre.
+  assert.ok(!oc.mensajes.find((m) => m.id === leo.mensaje_id).via);
 
   // El WhatsApp sale hacia el teléfono de la madre, y consta felicitado Leo.
-  const e = await j(await call('POST', `${R}/api/envios`, { user: U2, body: { ocasion_id: oc.id, persona_id: leo.id, anio, texto: leo.texto } }));
+  const e = await j(await call('POST', `${R}/api/envios`, { user: U2, body: { ocasion_id: oc.id, persona_id: leo.id, anio, canal: 'via', texto: leo.via.texto } }));
   assert.match(e.body.wa, /^https:\/\/wa\.me\/34622333444\?text=/);
   const h = (await j(await call('GET', `${R}/api/personas/${leo.id}/historial`, { user: U2 }))).body;
   assert.equal(h.length, 1);
@@ -250,11 +255,12 @@ test('el intermediario se puede elegir de la lista y su teléfono se lee siempre
 
   const anio = L.ahoraEnMadrid().anio;
   const deLeo = async () => (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U3 }))).body.destinatarios.find((x) => x.id === leo);
-  assert.equal((await deLeo()).wa, '34622333444');
-  assert.deepEqual((await deLeo()).via, { nombre: 'Marta', relacion: 'su madre' });
+  assert.equal((await deLeo()).via.wa, '34622333444');
+  assert.equal((await deLeo()).via.nombre, 'Marta');
+  assert.equal((await deLeo()).via.relacion, 'su madre');
   // Marta cambia de número: vale también para Leo sin tocar su ficha.
   assert.equal((await call('PUT', `${R}/api/personas/${marta}`, { user: U3, body: { nombre: 'Marta', apellidos: 'Ruiz', telefono: '699000111', nacimiento: '01/03/1985' } })).status, 200);
-  assert.equal((await deLeo()).wa, '34699000111');
+  assert.equal((await deLeo()).via.wa, '34699000111');
   // Si se borra a Marta, queda lo último que se guardó en la ficha de Leo.
   assert.equal((await call('DELETE', `${R}/api/personas/${marta}`, { user: U3 })).status, 200);
   const fichas = (await j(await call('GET', `${R}/api/personas`, { user: U3 }))).body;
@@ -272,7 +278,10 @@ test('quien tiene un grupo en su ficha puede felicitarse en el grupo, con su men
   const anio = L.ahoraEnMadrid().anio;
   const t = (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U4 }))).body.destinatarios;
   const p = t.find((x) => x.id === pepe);
-  assert.deepEqual(p.grupo, { nombre: 'Familia', mensaje: 'Para el grupo', texto: '¡Felicidades, Pepe! 🎉' });
+  assert.equal(p.grupo.nombre, 'Familia');
+  assert.equal(p.grupo.mensaje, 'Para el grupo');
+  assert.equal(p.grupo.texto, '¡Felicidades, Pepe! 🎉');
+  assert.ok(oc.mensajes.find((m) => m.id === p.grupo.mensaje_id).grupo);
   // El mensaje directo sigue siendo el suyo, no el del grupo.
   assert.equal(p.wa, '34600111222');
   assert.ok(!oc.mensajes.find((m) => m.id === p.mensaje_id).grupo);
@@ -289,4 +298,38 @@ test('quien tiene un grupo en su ficha puede felicitarse en el grupo, con su men
   // Quien no tiene grupo no tiene ese botón.
   assert.equal((await fetch(`${base}${R}/enviar-grupo/${T.testigo(oc.id, sola, anio)}`, { redirect: 'manual' })).status, 409);
   assert.equal((await fetch(`${base}${R}/enviar-grupo/nada.de.nada`, { redirect: 'manual' })).status, 404);
+});
+
+test('con teléfono propio, intermediario y grupo hay tres caminos, cada uno con su mensaje y su botón', async () => {
+  const U5 = makeUser(store, 'tres.rutas@test.com');
+  U5.cookie = `jt_sid=${store.createSession(U5.id).sid}`;
+  const oc = (await j(await call('GET', `${R}/api/ocasiones`, { user: U5 }))).body[0];
+  const alta = async (body) => (await j(await call('POST', `${R}/api/personas`, { user: U5, body }))).body.id;
+  const enrique = await alta({ nombre: 'Enrique', apellidos: 'Villar', telefono: '611000111', nacimiento: '05/05/1975' });
+  const hijo = await alta({ nombre: 'Iker', apellidos: 'Villar', telefono: '622000222', nacimiento: '31/12/2009', via_persona_id: enrique, via_relacion: 'su padre', grupo: 'Familia Villar' });
+  const anio = L.ahoraEnMadrid().anio;
+  const x = (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U5 }))).body.destinatarios.find((p) => p.id === hijo);
+  assert.equal(x.wa, '34622000222');
+  assert.match(x.texto, /^¡Feliz cumpleaños, Iker!/);
+  assert.equal(x.via.wa, '34611000111');
+  assert.match(x.via.texto, /^¡Hola, Enrique! Hoy es el cumpleaños de Iker\./);
+  assert.equal(x.grupo.texto, '¡Felicidades, Iker! 🎉');
+
+  const T = require('../apps/recordatorios/testigo');
+  const boton = async (ruta) => { const r = await fetch(`${base}${R}/${ruta}/${T.testigo(oc.id, hijo, anio)}`, { redirect: 'manual' }); return [r.status, decodeURIComponent(r.headers.get('location') || '')]; };
+  const [e1, a1] = await boton('enviar-via');
+  assert.equal(e1, 303);
+  assert.match(a1, /^https:\/\/wa\.me\/34611000111\?text=¡Hola, Enrique!/);
+  const [e2, a2] = await boton('enviar');
+  assert.equal(e2, 303);
+  assert.match(a2, /^https:\/\/wa\.me\/34622000222\?text=¡Feliz cumpleaños, Iker!/);
+  const [e3, a3] = await boton('enviar-grupo');
+  assert.equal(e3, 303);
+  assert.equal(a3, 'https://wa.me/?text=¡Felicidades, Iker! 🎉');
+  // Consta una sola vez, por el primer camino que se pulsó.
+  const h = (await j(await call('GET', `${R}/api/personas/${hijo}/historial`, { user: U5 }))).body;
+  assert.equal(h.length, 1);
+  assert.equal(h[0].canal, 'via');
+  // Quien no tiene intermediario no tiene ese botón.
+  assert.equal((await fetch(`${base}${R}/enviar-via/${T.testigo(oc.id, enrique, anio)}`, { redirect: 'manual' })).status, 409);
 });

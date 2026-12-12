@@ -17,11 +17,13 @@ const telefonoDe = (p) => (porOtro(p) ? p.via_telefono : p.telefono);
 // En un cumpleaños redondo (18, 30, 40…) mandan los mensajes «redondos» si
 // los hay; el resto de los años esos mensajes no salen nunca por defecto.
 // Los mensajes «para grupo» no salen nunca como mensaje directo.
-function mensajePara(ocasion, persona, edad = null) {
+// `paraOtro` dice para quién es el texto: para la propia persona (false) o para
+// quien se lo transmite (true). Si no se dice, el que le toca según su ficha.
+function mensajePara(ocasion, persona, edad = null, paraOtro = porOtro(persona)) {
   const deGrupo = (ocasion.mensajes || []).filter((m) => m.grupo);
   const todos = (ocasion.mensajes || []).filter((m) => !m.grupo);
   if (!todos.length) return deGrupo[0] || null;
-  const suyos = todos.filter((m) => !!m.via === porOtro(persona));
+  const suyos = todos.filter((m) => !!m.via === !!paraOtro);
   const grupo = suyos.length ? suyos : todos;
   const redondos = L.esRedondo(edad) ? grupo.filter((m) => m.redondo) : [];
   const corrientes = grupo.filter((m) => !m.redondo);
@@ -64,14 +66,20 @@ function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
       : (!ocasion.lista_id || p.listas.includes(ocasion.lista_id)))
     .map((p) => {
       const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(p.nac_anio, fecha.anio) : null;
-      const m = mensajePara(ocasion, p, edad);
+      // Hasta tres caminos, cada uno con su mensaje: a la propia persona, a
+      // quien se lo transmite y al grupo. Faltan los que no tienen con qué.
+      const m = mensajePara(ocasion, p, edad, false);
+      const mv = porOtro(p) ? mensajePara(ocasion, p, edad, true) : null;
       const e = enviados.get(p.id);
       const mg = mensajeDeGrupo(ocasion, p);
       return {
         id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,
-        telefono: telefonoDe(p), pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(telefonoDe(p), prefijo), tieneWhatsapp: !!L.telefonoWa(telefonoDe(p), prefijo),
-        via: porOtro(p) ? { nombre: p.via_nombre, relacion: p.via_relacion } : null,
-        grupo: mg ? { nombre: p.grupo, mensaje: mg.titulo, texto: L.resolverFrase(mg.texto, p, edad) } : null,
+        telefono: p.telefono, pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(p.telefono, prefijo), tieneWhatsapp: !!L.telefonoWa(p.telefono, prefijo),
+        via: porOtro(p) ? {
+          nombre: p.via_nombre, relacion: p.via_relacion, telefono: p.via_telefono, wa: L.telefonoWa(p.via_telefono, prefijo),
+          mensaje_id: mv ? mv.id : null, mensaje: mv ? mv.titulo : '', texto: mv ? L.resolverFrase(mv.texto, p, edad) : ''
+        } : null,
+        grupo: mg ? { nombre: p.grupo, mensaje_id: mg.id, mensaje: mg.titulo, texto: L.resolverFrase(mg.texto, p, edad) } : null,
         email: p.email, notas: p.notas, edad,
         mensaje_id: m ? m.id : null,
         mensaje: m ? m.titulo : '',

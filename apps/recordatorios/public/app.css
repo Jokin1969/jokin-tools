@@ -184,3 +184,8 @@ input.de-ficha { background: #F3EFE6; color: var(--apagado); }
 .btn.azul { background: var(--azul); border-color: var(--azul); color: #fff; }
 .btn.azul:hover { background: var(--azul-osc); }
 .en-grupo { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; background: var(--azul); color: #fff; vertical-align: middle; cursor: help; }
+.por-otro { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 50%; background: #C8860A; color: #fff; vertical-align: middle; cursor: help; }
+.caminos { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.caminos button { font: inherit; font-size: 14.5px; border: 2px solid var(--borde); background: #fff; border-radius: 10px; padding: 7px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.caminos button:hover { border-color: #B9D3EA; }
+.caminos button.activa { border-color: var(--azul); background: #DDEBF7; color: var(--azul-osc); font-weight: 600; }

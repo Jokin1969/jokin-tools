@@ -30,52 +30,49 @@ div{background:#FEFCF7;border:1px solid #D4C9B5;border-radius:12px;padding:28px;
 // único que se puede hacer sin haber entrado: marcar que a esa persona se le
 // ha escrito este año. No devuelve ningún dato de nadie, y vuelve a mirar la
 // ficha por si entretanto cambió algo.
-router.get('/enviar/:testigo', limiteDelBoton, (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.set('Referrer-Policy', 'no-referrer');
-  const t = leerTestigo(req.params.testigo);
-  const hoy = L.ahoraEnMadrid();
-  const fila = t && t.anio === hoy.anio
-    ? d.db.prepare(`SELECT user_id FROM rec_ocasiones WHERE id = ?`).get(t.ocasionId) : null;
-  const uid = fila ? fila.user_id : null;
-  const ocasion = uid ? d.ocasion(uid, t.ocasionId) : null;
-  const persona = ocasion ? d.persona(uid, t.personaId) : null;
-  if (!persona) return res.status(404).send(pagina('No encontrado', '<h2>Este enlace ya no vale</h2>'));
-  if (persona.no_escribir) {
-    return res.status(409).send(pagina('No escribirle', '<h2>No se le escribe</h2><p>Esta persona está marcada como «no escribirle». No se ha abierto WhatsApp.</p>'));
-  }
-  const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(persona.nac_anio, t.anio) : null;
-  const m = S.mensajePara(ocasion, persona, edad);
-  const texto = m ? L.resolverFrase(m.texto, persona, edad) : '';
-  const enlace = L.enlaceWa(S.telefonoDe(persona), texto, d.ajuste(uid, 'prefijo', '34'));
-  if (!enlace) return res.status(409).send(pagina('Sin teléfono', '<h2>No tiene un teléfono válido</h2><p>Corrígelo en Recordatorios.</p>'));
-  d.apuntarEnvio(ocasion.id, persona.id, t.anio, 'whatsapp', texto, m ? m.titulo : '');
-  res.redirect(303, enlace);
-});
-
-// El otro botón del correo, para quien tiene un grupo en su ficha: apunta el
-// envío y abre WhatsApp con el mensaje «para grupo» escrito; el grupo se elige allí.
-router.get('/enviar-grupo/:testigo', limiteDelBoton, (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.set('Referrer-Policy', 'no-referrer');
-  const t = leerTestigo(req.params.testigo);
-  const hoy = L.ahoraEnMadrid();
-  const fila = t && t.anio === hoy.anio
-    ? d.db.prepare(`SELECT user_id FROM rec_ocasiones WHERE id = ?`).get(t.ocasionId) : null;
-  const uid = fila ? fila.user_id : null;
-  const ocasion = uid ? d.ocasion(uid, t.ocasionId) : null;
-  const persona = ocasion ? d.persona(uid, t.personaId) : null;
-  if (!persona) return res.status(404).send(pagina('No encontrado', '<h2>Este enlace ya no vale</h2>'));
-  if (persona.no_escribir) {
-    return res.status(409).send(pagina('No escribirle', '<h2>No se le escribe</h2><p>Esta persona está marcada como «no escribirle». No se ha abierto WhatsApp.</p>'));
-  }
-  const m = S.mensajeDeGrupo(ocasion, persona);
-  if (!m) return res.status(409).send(pagina('Sin grupo', '<h2>Ya no tiene grupo</h2><p>En su ficha no consta un grupo, o la ocasión no tiene mensaje «para grupo».</p>'));
-  const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(persona.nac_anio, t.anio) : null;
-  const texto = L.resolverFrase(m.texto, persona, edad);
-  d.apuntarEnvio(ocasion.id, persona.id, t.anio, 'grupo', texto, m.titulo);
-  res.redirect(303, L.enlaceGrupo(texto));
-});
+// Hay hasta tres botones por persona: escribirle a ella, a quien se lo transmite
+// (su padre, su madre…) o al grupo. Los tres apuntan el envío y abren WhatsApp.
+function botonDelCorreo(camino) {
+  return (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.set('Referrer-Policy', 'no-referrer');
+    const t = leerTestigo(req.params.testigo);
+    const hoy = L.ahoraEnMadrid();
+    const fila = t && t.anio === hoy.anio
+      ? d.db.prepare(`SELECT user_id FROM rec_ocasiones WHERE id = ?`).get(t.ocasionId) : null;
+    const uid = fila ? fila.user_id : null;
+    const ocasion = uid ? d.ocasion(uid, t.ocasionId) : null;
+    const persona = ocasion ? d.persona(uid, t.personaId) : null;
+    if (!persona) return res.status(404).send(pagina('No encontrado', '<h2>Este enlace ya no vale</h2>'));
+    if (persona.no_escribir) {
+      return res.status(409).send(pagina('No escribirle', '<h2>No se le escribe</h2><p>Esta persona está marcada como «no escribirle». No se ha abierto WhatsApp.</p>'));
+    }
+    const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(persona.nac_anio, t.anio) : null;
+    const prefijo = d.ajuste(uid, 'prefijo', '34');
+    let m, enlace, canal;
+    if (camino === 'grupo') {
+      m = S.mensajeDeGrupo(ocasion, persona);
+      if (!m) return res.status(409).send(pagina('Sin grupo', '<h2>Ya no tiene grupo</h2><p>En su ficha no consta un grupo, o la ocasión no tiene mensaje «para grupo».</p>'));
+      canal = 'grupo';
+    } else if (camino === 'via') {
+      if (!S.porOtro(persona)) return res.status(409).send(pagina('Sin intermediario', '<h2>Ya no se le escribe a través de nadie</h2><p>Míralo en su ficha de Recordatorios.</p>'));
+      m = S.mensajePara(ocasion, persona, edad, true);
+      canal = 'via';
+    } else {
+      m = S.mensajePara(ocasion, persona, edad, false);
+      canal = 'whatsapp';
+    }
+    const texto = m ? L.resolverFrase(m.texto, persona, edad) : '';
+    if (camino === 'grupo') enlace = L.enlaceGrupo(texto);
+    else enlace = L.enlaceWa(camino === 'via' ? persona.via_telefono : persona.telefono, texto, prefijo);
+    if (!enlace) return res.status(409).send(pagina('Sin teléfono', '<h2>No tiene un teléfono válido</h2><p>Corrígelo en Recordatorios.</p>'));
+    d.apuntarEnvio(ocasion.id, persona.id, t.anio, canal, texto, m ? m.titulo : '');
+    res.redirect(303, enlace);
+  };
+}
+router.get('/enviar/:testigo', limiteDelBoton, botonDelCorreo('directo'));
+router.get('/enviar-via/:testigo', limiteDelBoton, botonDelCorreo('via'));
+router.get('/enviar-grupo/:testigo', limiteDelBoton, botonDelCorreo('grupo'));
 
 // Estilos y código de la pantalla: no llevan datos de nadie.
 router.use('/static', express.static(PUBLICO, { index: false }));
@@ -152,10 +149,11 @@ router.post('/api/envios', envolver((req, res, uid) => {
   const persona = d.persona(uid, b.persona_id);
   if (!persona) throw fallo(404, 'No existe esa persona.');
   if (persona.no_escribir) throw fallo(409, 'Esta persona está marcada como «no escribirle».');
-  const canal = ['whatsapp', 'grupo', 'correo', 'otro'].includes(b.canal) ? b.canal : 'whatsapp';
+  const canal = ['whatsapp', 'via', 'grupo', 'correo', 'otro'].includes(b.canal) ? b.canal : 'whatsapp';
   const mensaje = texto(b.texto, 4000);
   const nuevo = d.apuntarEnvio(ocasion.id, persona.id, anio, canal, mensaje, texto(b.mensaje, 120));
-  const wa = canal === 'whatsapp' ? L.enlaceWa(S.telefonoDe(persona), mensaje, d.ajuste(uid, 'prefijo', '34')) : null;
+  const wa = canal === 'whatsapp' ? L.enlaceWa(persona.telefono, mensaje, d.ajuste(uid, 'prefijo', '34'))
+    : canal === 'via' ? L.enlaceWa(persona.via_telefono, mensaje, d.ajuste(uid, 'prefijo', '34')) : null;
   res.json({ ok: true, nuevo, wa });
 }));
 router.delete('/api/envios/:ocasion/:persona/:anio', envolver((req, res, uid) => {

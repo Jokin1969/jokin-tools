@@ -55,24 +55,28 @@ function construir(ocasion, fecha, destinatarios) {
   let cuerpo = '';
   if (pendientes.length <= MAX_TARJETAS) {
     cuerpo = pendientes.map((p) => {
-      const enlace = `${baseUrl()}/recordatorios/enviar/${testigo(ocasion.id, p.id, fecha.anio)}`;
       const edad = p.edad != null ? ` · cumple ${p.edad}${L.esRedondo(p.edad) ? (p.edad === 18 ? ' 🎉 mayoría de edad' : ' 🎉 cambia de década') : ''}` : '';
       const nota = p.notas ? `<div style="background:#FFF4D6;border-left:3px solid #C8860A;padding:8px 10px;margin:8px 0;font-size:14px"><b>Antes de escribirle:</b> ${esc(p.notas)}</div>` : '';
-      const accion = p.tieneWhatsapp
-        ? boton(enlace, 'Enviar por WhatsApp', '#1FA855')
-        : `<span style="color:#A0522D;font-size:14px">No tiene teléfono: escríbele desde la app.</span>`;
+      const url = (ruta) => `${baseUrl()}/recordatorios/${ruta}/${testigo(ocasion.id, p.id, fecha.anio)}`;
+      const caja = (texto) => `<div style="background:#F2EDE3;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:15px;color:#1A2535;white-space:pre-wrap">${esc(texto)}</div>`;
+      const raya = 'border-top:1px dashed #D4C9B5;margin-top:14px;padding-top:12px';
+      const caminos = [];
+      if (p.tieneWhatsapp) {
+        caminos.push(`${p.via || p.grupo ? '<div style="font-size:13px;color:#5A6D82">Directamente:</div>' : ''}${caja(p.texto)}${boton(url('enviar'), `Enviar a ${p.nombre}`, '#1FA855')}`);
+      }
+      if (p.via && p.via.wa) {
+        caminos.push(`<div style="font-size:13px;color:#5A6D82">A través de <b>${esc(p.via.nombre)}</b>${p.via.relacion ? ` (${esc(p.via.relacion)})` : ''}, para que se lo transmita:</div>${caja(p.via.texto)}${boton(url('enviar-via'), `Enviar a ${p.via.nombre}`, '#1FA855')}`);
+      }
+      if (p.grupo) {
+        caminos.push(`<div style="font-size:13px;color:#5A6D82">En el grupo <b>${esc(p.grupo.nombre)}</b>:</div>${caja(p.grupo.texto)}${boton(url('enviar-grupo'), 'Enviar al grupo', '#1B6CA8')}
+          <div style="font-size:12px;color:#8A8170;margin-top:6px">Se abre WhatsApp con el mensaje escrito; el grupo lo eliges tú allí.</div>`);
+      }
+      if (!caminos.length) caminos.push(`<span style="color:#A0522D;font-size:14px">No tiene teléfono: escríbele desde la app.</span>`);
       return `<div style="background:#fff;border:1px solid #D4C9B5;border-radius:10px;padding:16px;margin:0 0 14px 0">
         <div style="font-size:18px;font-weight:600;color:#1A2535">${esc(p.nombre)} ${esc(p.apellidos)}</div>
         <div style="font-size:13px;color:#5A6D82">Tono: ${TONO[p.tono] || p.tono}${edad}</div>
-        ${p.via ? `<div style="font-size:14px;color:#1B5E8C;margin-top:4px">Se le escribe a <b>${esc(p.via.nombre)}</b>${p.via.relacion ? ` (${esc(p.via.relacion)})` : ''} para que se lo transmita.</div>` : ''}
         ${nota}
-        <div style="background:#F2EDE3;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:15px;color:#1A2535;white-space:pre-wrap">${esc(p.texto)}</div>
-        ${accion}
-        ${p.grupo ? `<div style="border-top:1px dashed #D4C9B5;margin-top:14px;padding-top:12px">
-          <div style="font-size:13px;color:#5A6D82;margin-bottom:6px">O en el grupo <b>${esc(p.grupo.nombre)}</b>: «${esc(p.grupo.texto)}»</div>
-          ${boton(`${baseUrl()}/recordatorios/enviar-grupo/${testigo(ocasion.id, p.id, fecha.anio)}`, 'Enviar al grupo', '#1B6CA8')}
-          <div style="font-size:12px;color:#8A8170;margin-top:6px">Se abre WhatsApp con el mensaje escrito; el grupo lo eliges tú allí.</div>
-        </div>` : ''}
+        ${caminos.map((c, k) => `<div style="${k ? raya : 'margin-top:10px'}">${c}</div>`).join('')}
       </div>`;
     }).join('');
   } else {
