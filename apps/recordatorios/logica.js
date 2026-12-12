@@ -88,6 +88,56 @@ function telefonoWa(telefono, prefijo = '34') {
   return cifras.length >= 8 && cifras.length <= 15 ? cifras : null;
 }
 
+// Prefijos de país → código ISO y nombre. Se busca el prefijo más largo que
+// encaje. Sirve para escribir el teléfono igual en todas las fichas y para la
+// banderita de quien no es de España.
+const PAISES = {
+  1: ['US', 'Estados Unidos / Canadá'], 7: ['RU', 'Rusia'], 20: ['EG', 'Egipto'], 27: ['ZA', 'Sudáfrica'],
+  30: ['GR', 'Grecia'], 31: ['NL', 'Países Bajos'], 32: ['BE', 'Bélgica'], 33: ['FR', 'Francia'], 34: ['ES', 'España'],
+  36: ['HU', 'Hungría'], 39: ['IT', 'Italia'], 40: ['RO', 'Rumanía'], 41: ['CH', 'Suiza'], 43: ['AT', 'Austria'],
+  44: ['GB', 'Reino Unido'], 45: ['DK', 'Dinamarca'], 46: ['SE', 'Suecia'], 47: ['NO', 'Noruega'], 48: ['PL', 'Polonia'],
+  49: ['DE', 'Alemania'], 51: ['PE', 'Perú'], 52: ['MX', 'México'], 53: ['CU', 'Cuba'], 54: ['AR', 'Argentina'],
+  55: ['BR', 'Brasil'], 56: ['CL', 'Chile'], 57: ['CO', 'Colombia'], 58: ['VE', 'Venezuela'], 60: ['MY', 'Malasia'],
+  61: ['AU', 'Australia'], 62: ['ID', 'Indonesia'], 63: ['PH', 'Filipinas'], 64: ['NZ', 'Nueva Zelanda'], 65: ['SG', 'Singapur'],
+  66: ['TH', 'Tailandia'], 81: ['JP', 'Japón'], 82: ['KR', 'Corea del Sur'], 84: ['VN', 'Vietnam'], 86: ['CN', 'China'],
+  90: ['TR', 'Turquía'], 91: ['IN', 'India'], 92: ['PK', 'Pakistán'], 98: ['IR', 'Irán'],
+  212: ['MA', 'Marruecos'], 213: ['DZ', 'Argelia'], 216: ['TN', 'Túnez'], 221: ['SN', 'Senegal'], 234: ['NG', 'Nigeria'],
+  351: ['PT', 'Portugal'], 352: ['LU', 'Luxemburgo'], 353: ['IE', 'Irlanda'], 354: ['IS', 'Islandia'], 356: ['MT', 'Malta'],
+  357: ['CY', 'Chipre'], 358: ['FI', 'Finlandia'], 359: ['BG', 'Bulgaria'], 370: ['LT', 'Lituania'], 371: ['LV', 'Letonia'],
+  372: ['EE', 'Estonia'], 376: ['AD', 'Andorra'], 380: ['UA', 'Ucrania'], 381: ['RS', 'Serbia'], 385: ['HR', 'Croacia'],
+  386: ['SI', 'Eslovenia'], 420: ['CZ', 'Chequia'], 421: ['SK', 'Eslovaquia'],
+  502: ['GT', 'Guatemala'], 503: ['SV', 'El Salvador'], 504: ['HN', 'Honduras'], 505: ['NI', 'Nicaragua'], 506: ['CR', 'Costa Rica'],
+  507: ['PA', 'Panamá'], 591: ['BO', 'Bolivia'], 593: ['EC', 'Ecuador'], 595: ['PY', 'Paraguay'], 598: ['UY', 'Uruguay'],
+  852: ['HK', 'Hong Kong'], 961: ['LB', 'Líbano'], 966: ['SA', 'Arabia Saudí'], 971: ['AE', 'Emiratos Árabes'], 972: ['IL', 'Israel']
+};
+
+// De qué país es un teléfono, por su prefijo. null si no hay teléfono válido
+// o el prefijo no está en la tabla.
+function paisDelTelefono(telefono, prefijo = '34') {
+  const n = telefonoWa(telefono, prefijo);
+  if (!n) return null;
+  for (const largo of [3, 2, 1]) {
+    const p = PAISES[n.slice(0, largo)];
+    if (p) return { prefijo: n.slice(0, largo), iso: p[0], nombre: p[1] };
+  }
+  return null;
+}
+
+// El teléfono escrito igual en todas las fichas: «+34 612 34 56 78». A los
+// de nueve cifras sin prefijo se les pone el del país por defecto. Lo que no
+// se entiende como teléfono se deja tal cual: no se inventa ni se borra nada.
+function telefonoBonito(telefono, prefijo = '34') {
+  const n = telefonoWa(telefono, prefijo);
+  if (!n) return String(telefono || '').trim();
+  const pais = paisDelTelefono(telefono, prefijo);
+  if (!pais) return `+${n}`;
+  const resto = n.slice(pais.prefijo.length);
+  if (pais.iso === 'ES' && resto.length === 9) {
+    return `+34 ${resto.slice(0, 3)} ${resto.slice(3, 5)} ${resto.slice(5, 7)} ${resto.slice(7)}`;
+  }
+  return `+${pais.prefijo} ${resto}`;
+}
+
 function enlaceWa(telefono, texto, prefijo) {
   const n = telefonoWa(telefono, prefijo);
   if (!n) return null;
@@ -268,7 +318,10 @@ function parsearVCard(texto) {
     if (prop === 'N') { const p = vcPartes(valor); c.apellidos = p[0] || ''; c.nombre = [p[1], p[2]].filter(Boolean).join(' '); }
     else if (prop === 'FN') c.fn = vcTexto(valor);
     else if (prop === 'TEL' && valor.trim()) c.tels.push({ numero: valor.replace(/^tel:/i, '').trim(), movil: /CELL|MOBILE|IPHONE/i.test(params) });
-    else if (prop === 'EMAIL' && !c.email) c.email = vcTexto(valor);
+    // El correo principal: el marcado como preferido; si no, el primero.
+    else if (prop === 'EMAIL' && vcTexto(valor) && (!c.email || (/PREF/i.test(params) && !c.emailPref))) {
+      c.email = vcTexto(valor); c.emailPref = /PREF/i.test(params);
+    }
     else if (prop === 'BDAY') c.nac = fechaDeVCard(valor, params);
     else if (prop === 'GENDER') c.genero = /^F/i.test(valor) ? 'f' : /^M/i.test(valor) ? 'm' : null;
   }
@@ -278,6 +331,6 @@ const esVCard = (texto) => /^\s*BEGIN:VCARD/i.test(String(texto || ''));
 
 module.exports = {
   ZONA, esBisiesto, diaDelCumple, edadQueCumple, fechaValida, parseFecha,
-  vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, ahoraEnMadrid, sumarDias,
+  vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, paisDelTelefono, telefonoBonito, ahoraEnMadrid, sumarDias,
   horaValida, generoDe, parsearImportacion, parsearVCard, esVCard
 };

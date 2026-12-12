@@ -59,6 +59,12 @@ function cuando(utc) {
   const d = new Date(utc.replace(' ', 'T') + 'Z');
   return d.toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+// La banderita de quien no es de España, según el prefijo de su teléfono.
+function bandera(pais) {
+  if (!pais || pais.iso === 'ES') return '';
+  const emoji = String.fromCodePoint(...[...pais.iso].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65));
+  return ` <span class="bandera" title="${esc(pais.nombre)} (+${esc(pais.prefijo)})">${emoji}</span>`;
+}
 const pastillaTono = (t) => `<span class="pastilla ${esc(t)}">${TONOS[t] || esc(t)}</span>`;
 
 // ─── Navegación ──────────────────────────────────────────────────────────────
@@ -109,7 +115,7 @@ function cajaOcasionDelDia(o, iso) {
   const pend = o.destinatarios.filter((x) => !x.enviado);
   const hechos = o.destinatarios.length - pend.length;
   const filas = o.destinatarios.slice(0, 12).map((x) =>
-    `<li><span class="quien"><b>${esc(nombreDe(x))}</b>${x.edad != null ? ` <span class="apagado">· cumple ${x.edad}</span>` : ''}</span>
+    `<li><span class="quien"><b>${esc(nombreDe(x))}</b>${bandera(x.pais)}${x.edad != null ? ` <span class="apagado">· cumple ${x.edad}</span>` : ''}</span>
       ${pastillaTono(x.tono)} ${x.enviado ? `<span class="pastilla hecho">Enviado ${esc(cuando(x.enviado.hecho_en))}</span>` : (x.wa ? '' : '<span class="pastilla ambar">Sin teléfono</span>')}</li>`).join('');
   return `<div class="caja">
     <div class="caja-cab">
@@ -150,7 +156,7 @@ function pintarDia(iso) {
       ${dia.cumples.length && iso <= estado.panel.hoy.iso ? `<button class="btn" data-tanda-cumple data-fecha="${iso}">Escribirles</button>` : ''}
       <button class="btn enlace" data-dia="${iso}">Cerrar</button></div>
     <ul class="lista-dest">
-      ${dia.cumples.map((c) => `<li><span class="quien">🎂 <b>${esc(nombreDe(c))}</b>${c.edad != null ? ` <span class="apagado">· cumple ${c.edad}</span>` : ''}</span></li>`).join('')}
+      ${dia.cumples.map((c) => `<li><span class="quien">🎂 <b>${esc(nombreDe(c))}</b>${bandera(c.pais)}${c.edad != null ? ` <span class="apagado">· cumple ${c.edad}</span>` : ''}</span></li>`).join('')}
       ${dia.ocasiones.map((o) => `<li><span class="quien">📅 <b>${esc(o.nombre)}</b> <span class="apagado">· aviso a las ${esc(o.hora)}</span></span></li>`).join('')}
     </ul></div>`;
 }
@@ -198,7 +204,7 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
       <div class="caja-cab"><h3>${esc(t.ocasion.nombre)}</h3><span class="apagado">${i + 1} de ${cola.length} · ${hechos} enviados</span><span class="hueco"></span>
         <button class="btn enlace" data-t="cerrar">Cerrar</button></div>
       <div class="tanda-progreso"><i style="width:${Math.round(hechos / cola.length * 100)}%"></i></div>
-      <div class="tanda-nombre">${esc(nombreDe(x))}</div>
+      <div class="tanda-nombre">${esc(nombreDe(x))}${bandera(x.pais)}</div>
       <div class="apagado">${pastillaTono(x.tono)}${x.edad != null ? ` · cumple <b>${x.edad}</b> años` : ''}${x.telefono ? ` · <span class="mono">${esc(x.telefono)}</span>` : ''}</div>
       ${x.notas ? `<div class="nota-previa"><b>Antes de escribirle:</b> ${esc(x.notas)}</div>` : ''}
       ${x.enviado ? `<div class="nota-previa" style="background:#DDF3E4;border-color:#1FA855">Ya consta enviado el ${esc(cuando(x.enviado.hecho_en))}.</div>` : ''}
@@ -308,19 +314,20 @@ function tablaPersonas() {
     </div>
     <div class="tabla-ancha"><table>
       <thead><tr><th><input type="checkbox" id="p-todas" ${filas.length && filas.every((p) => marcadas.has(p.id)) ? 'checked' : ''}></th>
-        <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
+        <th>Nombre</th><th>Nacimiento</th><th>Edad</th><th>Teléfono</th><th>Correo</th><th>Tono del mensaje</th><th>Listas</th><th>Felicitada</th><th></th></tr></thead>
       <tbody>${filas.map((p) => `<tr class="${p.no_escribir ? 'no-escribir' : ''}">
         <td><input type="checkbox" data-marca="${p.id}" ${marcadas.has(p.id) ? 'checked' : ''}></td>
-        <td><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>
+        <td><button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0;text-align:left"><b>${esc(nombreDe(p))}</b></button>${bandera(p.pais)}
             ${p.no_escribir ? `<br><span class="pastilla ambar" title="${esc(p.motivo)}">No escribirle: ${esc(p.motivo)}</span>` : ''}</td>
         <td class="mono">${esc(fechaNac(p)) || '<span class="apagado">—</span>'}</td>
         <td>${p.edad != null ? p.edad : ''}</td>
         <td class="mono">${esc(p.telefono) || '<span class="apagado">—</span>'}</td>
+        <td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="apagado">—</span>'}</td>
         <td>${selTono(p)}</td>
         <td>${nombresListas(p)}</td>
         <td>${p.cumples ? `<button class="btn enlace" data-accion="persona" data-id="${p.id}" style="padding:0">${p.cumples} ${p.cumples === 1 ? 'vez' : 'veces'}</button>` : '<span class="apagado">nunca</span>'}${p.veces > p.cumples ? `<br><span class="apagado" style="font-size:12.5px">${p.veces} mensajes en total</span>` : ''}</td>
         <td class="acc"><button class="btn enlace" data-accion="persona" data-id="${p.id}">Editar</button></td>
-      </tr>`).join('') || '<tr><td colspan="9" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
+      </tr>`).join('') || '<tr><td colspan="10" class="apagado" style="text-align:center;padding:24px">No hay personas. Añade una o importa una lista.</td></tr>'}</tbody>
     </table></div>`;
   $('#p-todas').addEventListener('change', (e) => { filas.forEach((p) => e.target.checked ? marcadas.add(p.id) : marcadas.delete(p.id)); tablaPersonas(); });
   $$('[data-marca]').forEach((c) => c.addEventListener('change', () => { c.checked ? marcadas.add(Number(c.dataset.marca)) : marcadas.delete(Number(c.dataset.marca)); tablaPersonas(); }));
@@ -454,7 +461,7 @@ function ventanaImportar() {
     $('#i-previa').innerHTML = `<p><b>${r.nuevas.length}</b> personas nuevas · ${r.repetidas} ya estaban · ${r.sinFecha} sin fecha de nacimiento${$('#i-confecha').checked && r.sinFecha ? ' (no entran)' : ''} · ${r.errores.length} con error</p>
       ${r.errores.slice(0, 5).map((e) => `<p class="error">${vcard ? 'Tarjeta' : 'Línea'} ${e.linea}: ${esc(e.error)}</p>`).join('')}
       ${r.nuevas.length ? `<div class="tabla-ancha"><table><thead><tr><th>Nombre</th><th>Apellidos</th><th>Teléfono</th><th>Nacimiento</th><th>Correo</th></tr></thead><tbody>${r.nuevas.slice(0, 8).map((p) =>
-        `<tr><td>${esc(p.nombre)}</td><td>${esc(p.apellidos)}</td><td class="mono">${esc(p.telefono)}</td><td class="mono">${esc(fechaNac(p))}</td><td>${esc(p.email)}</td></tr>`).join('')}</tbody></table></div>
+        `<tr><td>${esc(p.nombre)}${bandera(p.pais)}</td><td>${esc(p.apellidos)}</td><td class="mono">${esc(p.telefono)}</td><td class="mono">${esc(fechaNac(p))}</td><td>${esc(p.email)}</td></tr>`).join('')}</tbody></table></div>
         ${r.nuevas.length > 8 ? `<p class="apagado">… y ${r.nuevas.length - 8} más.</p>` : ''}` : ''}`;
     $('#i-hacer').disabled = !r.nuevas.length;
   });

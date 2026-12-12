@@ -217,6 +217,17 @@ const actualizarPersona = db.transaction((uid, id, datos) => {
   if (r.changes && datos.listas) ponerListas(uid, id, datos.listas);
   return r.changes === 1;
 });
+// Los teléfonos ya guardados, escritos todos igual (con su prefijo). Se pasa al
+// entrar; lo que ya está bien no se toca, así que repetirlo no cambia nada.
+function normalizarTelefonos(uid, bonito) {
+  const cambiar = db.prepare(`UPDATE rec_personas SET telefono = ? WHERE id = ? AND user_id = ?`);
+  let n = 0;
+  for (const p of db.prepare(`SELECT id, telefono FROM rec_personas WHERE user_id = ? AND telefono <> ''`).all(uid)) {
+    const nuevo = bonito(p.telefono);
+    if (nuevo !== p.telefono) { cambiar.run(nuevo, p.id, uid); n++; }
+  }
+  return n;
+}
 function borrarPersona(uid, id) {
   db.prepare(`DELETE FROM rec_personas WHERE id = ? AND user_id = ?`).run(id, uid);
 }
@@ -374,7 +385,7 @@ function avisoEnviado(ocasionId, fechaIso) {
 
 module.exports = {
   db, asegurarUsuario, usuarios, claveDeFirma, ajuste, guardarAjuste,
-  personas, persona, crearPersona, actualizarPersona, borrarPersona, ponerTono,
+  personas, persona, crearPersona, actualizarPersona, borrarPersona, ponerTono, normalizarTelefonos,
   listas, lista, crearLista, renombrarLista, borrarLista, cambiarMiembros,
   ocasiones, ocasion, crearOcasion, actualizarOcasion, borrarOcasion,
   guardarMensaje, borrarMensaje,

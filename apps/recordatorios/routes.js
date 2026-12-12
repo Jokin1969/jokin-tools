@@ -65,6 +65,13 @@ router.use((req, res, next) => {
   next();
 });
 
+// Al abrir la pantalla, los teléfonos guardados se dejan escritos todos igual.
+router.get('/', (req, res, next) => {
+  const prefijo = d.ajuste(req.user.id, 'prefijo', '34');
+  d.normalizarTelefonos(req.user.id, (t) => L.telefonoBonito(t, prefijo));
+  next();
+});
+
 router.get('/', (req, res) => res.sendFile(path.join(PUBLICO, 'index.html')));
 
 const envolver = (f) => (req, res) => {
@@ -149,7 +156,7 @@ router.get('/api/registro.csv', envolver((req, res, uid) => {
 }));
 
 // ─── Personas ────────────────────────────────────────────────────────────────
-function limpiarPersona(b) {
+function limpiarPersona(uid, b) {
   const nombre = texto(b.nombre, 80);
   if (!nombre) throw fallo(400, 'Falta el nombre.');
   let nac = { dia: null, mes: null, anio: null };
@@ -162,7 +169,7 @@ function limpiarPersona(b) {
   if (noEscribir && !motivo) throw fallo(400, 'Para «no escribirle» hace falta el motivo: dentro de un año nadie se acordará de por qué.');
   const listas = Array.isArray(b.listas) ? b.listas.map(Number).filter(Number.isInteger) : undefined;
   return {
-    nombre, apellidos: texto(b.apellidos, 120), telefono: texto(b.telefono, 40), email: texto(b.email, 160),
+    nombre, apellidos: texto(b.apellidos, 120), telefono: L.telefonoBonito(texto(b.telefono, 40), d.ajuste(uid, 'prefijo', '34')), email: texto(b.email, 160),
     nac_dia: nac.dia, nac_mes: nac.mes, nac_anio: nac.anio,
     genero: ['f', 'm'].includes(b.genero) ? b.genero : null,
     tono: S.TONOS.includes(b.tono) ? b.tono : 'general',
@@ -172,10 +179,12 @@ function limpiarPersona(b) {
 router.get('/api/personas', envolver((req, res, uid) => {
   const rec = new Map(d.recuentos(uid).map((r) => [r.persona_id, r]));
   const hoy = L.ahoraEnMadrid();
+  const prefijo = d.ajuste(uid, 'prefijo', '34');
   res.json(d.personas(uid).map((p) => {
     const r = rec.get(p.id);
     return {
       ...p,
+      pais: L.paisDelTelefono(p.telefono, prefijo),
       edad: p.nac_anio ? L.edadQueCumple(p.nac_anio, hoy.anio) : null,
       veces: r ? r.total : 0, cumples: r ? r.cumples : 0, ultima: r ? r.ultima : null
     };
@@ -183,10 +192,10 @@ router.get('/api/personas', envolver((req, res, uid) => {
 }));
 router.get('/api/personas/:id/historial', envolver((req, res, uid) => { res.json(d.historialDe(uid, Number(req.params.id))); }));
 router.post('/api/personas', envolver((req, res, uid) => {
-  res.status(201).json({ id: Number(d.crearPersona(uid, { listas: [], ...limpiarPersona(req.body || {}) })) });
+  res.status(201).json({ id: Number(d.crearPersona(uid, { listas: [], ...limpiarPersona(uid, req.body || {}) })) });
 }));
 router.put('/api/personas/:id', envolver((req, res, uid) => {
-  if (!d.actualizarPersona(uid, Number(req.params.id), limpiarPersona(req.body || {}))) throw fallo(404, 'No existe esa persona.');
+  if (!d.actualizarPersona(uid, Number(req.params.id), limpiarPersona(uid, req.body || {}))) throw fallo(404, 'No existe esa persona.');
   res.json({ ok: true });
 }));
 router.patch('/api/personas/:id/tono', envolver((req, res, uid) => {
@@ -210,6 +219,8 @@ router.post('/api/personas/importar', envolver((req, res, uid) => {
   const ya = new Set(d.personas(uid).map(clave));
   const nuevas = [], repetidas = [];
   for (const f of filas) {
+    f.telefono = L.telefonoBonito(f.telefono, prefijo);
+    f.pais = L.paisDelTelefono(f.telefono, prefijo);
     const k = clave(f);
     if (ya.has(k)) repetidas.push(f); else { ya.add(k); nuevas.push(f); }
   }
@@ -218,6 +229,7 @@ router.post('/api/personas/importar', envolver((req, res, uid) => {
     const lista = entero(b.lista_id);
     d.db.transaction(() => {
       for (const f of nuevas) {
+        delete f.pais;
         d.crearPersona(uid, { ...f, tono, no_escribir: 0, motivo: '', notas: '', listas: lista ? [lista] : [] });
       }
     })();

@@ -182,3 +182,21 @@ test('importar un vCard: solo quienes tienen cumpleaños, y sin repetir a quien 
   const jon = (await j(await call('GET', `${R}/api/personas`, { user: A }))).body.find((x) => x.nombre === 'Jon');
   assert.deepEqual([jon.apellidos, jon.nac_dia, jon.nac_mes, jon.nac_anio], ['Lasa', 20, 6, 1975]);
 });
+
+test('los teléfonos se guardan con su prefijo y cada persona dice su país', async () => {
+  const c = await j(await call('POST', `${R}/api/personas`, { user: B, body: { nombre: 'Nora', telefono: '699 888 777', nacimiento: '01/01/1980' } }));
+  const f = await j(await call('POST', `${R}/api/personas`, { user: B, body: { nombre: 'Pierre', telefono: '0033 6 11 22 33 44', nacimiento: '02/02/1981' } }));
+  assert.equal(c.status, 201); assert.equal(f.status, 201);
+  const ps = (await j(await call('GET', `${R}/api/personas`, { user: B }))).body;
+  const nora = ps.find((p) => p.nombre === 'Nora'), pierre = ps.find((p) => p.nombre === 'Pierre');
+  assert.equal(nora.telefono, '+34 699 88 87 77');
+  assert.equal(nora.pais.iso, 'ES');
+  assert.equal(pierre.telefono, '+33 611223344');
+  assert.equal(pierre.pais.iso, 'FR');
+  // Un teléfono guardado de antes sin prefijo se corrige al abrir la pantalla.
+  const store2 = require('../apps/auth/store');
+  store2.db.prepare(`UPDATE rec_personas SET telefono = '699888777' WHERE id = ?`).run(nora.id);
+  assert.equal((await call('GET', `${R}/`, { user: B })).status, 200);
+  const otra = (await j(await call('GET', `${R}/api/personas`, { user: B }))).body.find((p) => p.id === nora.id);
+  assert.equal(otra.telefono, '+34 699 88 87 77');
+});

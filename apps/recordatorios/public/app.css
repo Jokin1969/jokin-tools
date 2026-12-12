@@ -117,3 +117,5 @@ td select { padding: 3px 5px; font-size: 13px; }
 .aviso[hidden] { display: none; }
 
 @media (max-width: 640px) { main { padding: 14px 12px 80px; } .tanda-nombre { font-size: 22px; } .btn.grande { width: 100%; text-align: center; } }
+.bandera { font-size: 1.05em; cursor: help; }
+td a { color: var(--azul); text-decoration: none; }

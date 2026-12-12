@@ -42,7 +42,7 @@ function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
       const e = enviados.get(p.id);
       return {
         id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,
-        telefono: p.telefono, wa: L.telefonoWa(p.telefono, prefijo), tieneWhatsapp: !!L.telefonoWa(p.telefono, prefijo),
+        telefono: p.telefono, pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(p.telefono, prefijo), tieneWhatsapp: !!L.telefonoWa(p.telefono, prefijo),
         email: p.email, notas: p.notas, edad,
         mensaje_id: m ? m.id : null,
         mensaje: m ? m.titulo : '',
@@ -61,6 +61,7 @@ function ocasionesDelDia(uid, fecha, todas = d.personas(uid)) {
 
 // El mes de hoy y el siguiente, día a día: quién cumple y qué ocasiones caen.
 function calendario(uid, hoy, todas = d.personas(uid)) {
+  const prefijo = d.ajuste(uid, 'prefijo', '34');
   const ocasiones = d.ocasiones(uid).filter((o) => o.activa);
   const cumple = ocasiones.find((o) => o.tipo === 'cumple');
   const meses = [];
@@ -72,7 +73,7 @@ function calendario(uid, hoy, todas = d.personas(uid)) {
       const f = { anio, mes, dia, iso: `${anio}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}` };
       const personas = cumple
         ? todas.filter((p) => !p.no_escribir && cumpleEn(p, f))
-            .map((p) => ({ id: p.id, nombre: p.nombre, apellidos: p.apellidos, edad: L.edadQueCumple(p.nac_anio, anio) }))
+            .map((p) => ({ id: p.id, nombre: p.nombre, apellidos: p.apellidos, edad: L.edadQueCumple(p.nac_anio, anio), pais: L.paisDelTelefono(p.telefono, prefijo) }))
         : [];
       const fijas = ocasiones.filter((o) => o.tipo === 'fecha' && tocaHoy(o, f))
         .map((o) => ({ id: o.id, nombre: o.nombre, hora: o.hora }));

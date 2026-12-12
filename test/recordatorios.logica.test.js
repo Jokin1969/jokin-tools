@@ -85,3 +85,27 @@ test('vCard: iPhone, Google y Android antiguo; móvil preferido y cumpleaños co
   assert.strictEqual(errores.length, 1);
   assert.ok(!JSON.stringify(filas).includes('No debe entrar'));
 });
+
+test('el teléfono se escribe igual en todas las fichas, y dice de qué país es', () => {
+  assert.strictEqual(L.telefonoBonito('612345678'), '+34 612 34 56 78');
+  assert.strictEqual(L.telefonoBonito('612 34 56 78'), '+34 612 34 56 78');
+  assert.strictEqual(L.telefonoBonito('0034 612-345-678'), '+34 612 34 56 78');
+  assert.strictEqual(L.telefonoBonito('+34 612 34 56 78'), '+34 612 34 56 78');
+  assert.strictEqual(L.telefonoBonito('+33 6 12 34 56 78'), '+33 612345678');
+  assert.strictEqual(L.telefonoBonito('+351 912 345 678'), '+351 912345678');
+  assert.strictEqual(L.telefonoBonito('ext. 12'), 'ext. 12');       // lo que no se entiende no se toca
+  assert.strictEqual(L.telefonoBonito(''), '');
+  assert.strictEqual(L.telefonoBonito(L.telefonoBonito('+1 (415) 555-0100')), '+1 4155550100');
+  assert.strictEqual(L.paisDelTelefono('612345678').iso, 'ES');
+  assert.strictEqual(L.paisDelTelefono('+33 6 12 34 56 78').iso, 'FR');
+  assert.strictEqual(L.paisDelTelefono('+351 912 345 678').iso, 'PT');   // 351 y no 35
+  assert.strictEqual(L.paisDelTelefono('+44 7700 900123').nombre, 'Reino Unido');
+  assert.strictEqual(L.paisDelTelefono(''), null);
+});
+
+test('vCard: el correo principal es el marcado como preferido', () => {
+  const vcf = ['BEGIN:VCARD', 'VERSION:3.0', 'N:Lasa;Jon;;;', 'EMAIL;type=WORK:trabajo@example.com',
+    'EMAIL;type=INTERNET;type=HOME;type=pref:casa@example.com', 'EMAIL:otro@example.com', 'END:VCARD',
+    'BEGIN:VCARD', 'VERSION:3.0', 'N:Sanz;Pepa;;;', 'EMAIL:primero@example.com', 'EMAIL:segundo@example.com', 'END:VCARD'].join('\n');
+  assert.deepStrictEqual(L.parsearVCard(vcf).filas.map((f) => f.email), ['casa@example.com', 'primero@example.com']);
+});
