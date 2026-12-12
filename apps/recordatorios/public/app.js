@@ -474,7 +474,7 @@ function tablaPersonas() {
     estado.gruposALaVista = grupos.map((g) => g.clave);
     cuerpoTabla = grupos.map((g) => {
       const cerrado = estado.gruposCerrados.has(g.clave);
-      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
+      return `<tr class="grupo" data-clave="${g.clave}" tabindex="0" role="button" aria-expanded="${!cerrado}" title="${cerrado ? 'Desplegar' : 'Plegar'}"><td colspan="10"><input type="checkbox" data-marca-grupo="${g.clave}" ${g.gente.every((p) => marcadas.has(p.id)) ? 'checked' : ''} title="Marcar o desmarcar a todo este bloque" aria-label="Marcar a todo el bloque ${g.rotulo}"><span class="flecha">${cerrado ? '▸' : '▾'}</span> ${g.rotulo} <span class="apagado">· ${g.gente.length}${g.gente.some((p) => marcadas.has(p.id)) ? ` · ${g.gente.filter((p) => marcadas.has(p.id)).length} con marca` : ''}</span></td></tr>` + (cerrado ? '' : g.gente.map(fila).join(''));
     }).join('');
   } else { estado.gruposALaVista = []; cuerpoTabla = filas.map(fila).join(''); }
   // Solo cuentan las omitidas que siguen existiendo.
@@ -489,7 +489,7 @@ function tablaPersonas() {
       ${nOmitidas ? `<span class="pastilla ambar">${nOmitidas} ${nOmitidas === 1 ? 'omitida' : 'omitidas'}</span>
         <button class="btn enlace" id="p-ver-omitidas">${estado.verOmitidas ? 'Esconderlas' : 'Verlas'}</button>
         <button class="btn enlace" id="p-recuperar">Recuperar todas</button>` : ''}
-      ${marcadas.size ? `<span class="hueco"></span><span>${marcadas.size} marcadas:</span>
+      ${marcadas.size ? `<span class="hueco"></span><span>${marcadas.size} ${marcadas.size === 1 ? 'marcada' : 'marcadas'}:</span>
         <select id="p-a-lista"><option value="">Elegir lista…</option>${estado.listas.map((l) => `<option value="${l.id}" ${String(l.id) === destino ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('')}</select>
         <button class="btn" data-accion="meter">Añadir a la lista</button><button class="btn" data-accion="sacar">Quitar de la lista</button>` : ''}
     </div>`;
@@ -509,6 +509,16 @@ function tablaPersonas() {
   if ($('#p-recuperar')) $('#p-recuperar').onclick = () => { estado.omitidas.clear(); guardarOmitidas(); tablaPersonas(); };
   const plegar = $('#p-plegar');
   if (plegar) plegar.textContent = estado.gruposALaVista.some((k) => estado.gruposCerrados.has(k)) ? 'Desplegar todos' : 'Plegar todos';
+  // La casilla de la cabecera marca (o desmarca) solo a la gente de ese bloque,
+  // esté desplegado o no; pulsarla no pliega el bloque.
+  $$('[data-marca-grupo]').forEach((c) => {
+    const gente = (grupos || []).find((g) => g.clave === c.dataset.marcaGrupo).gente;
+    const algunas = gente.filter((p) => marcadas.has(p.id)).length;
+    c.indeterminate = algunas > 0 && algunas < gente.length;
+    c.addEventListener('click', (e) => e.stopPropagation());
+    c.addEventListener('keydown', (e) => e.stopPropagation());
+    c.addEventListener('change', () => { gente.forEach((p) => (c.checked ? marcadas.add(p.id) : marcadas.delete(p.id))); tablaPersonas(); });
+  });
   $$('tr.grupo[data-clave]').forEach((g) => {
     const cambiar = () => { const k = g.dataset.clave; estado.gruposCerrados.has(k) ? estado.gruposCerrados.delete(k) : estado.gruposCerrados.add(k); tablaPersonas(); };
     g.addEventListener('click', cambiar);

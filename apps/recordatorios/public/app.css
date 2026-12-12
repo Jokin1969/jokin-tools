@@ -169,3 +169,4 @@ tr.omitida td:not(.acc) { opacity: .55; }
 @media (max-width: 640px), (max-height: 560px) { .fijo { position: static; box-shadow: none; } }
 .cabecera { background: var(--bg); }
 #p-estado .barra { margin-bottom: 8px; min-height: 38px; }
+tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; cursor: pointer; }
