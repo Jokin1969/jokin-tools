@@ -120,3 +120,12 @@ test('resumen y calendario cuentan a quien se va a felicitar', () => {
   assert.deepStrictEqual(d31.cumples.map((c) => c.id), [ana]);
   assert.deepStrictEqual(d31.ocasiones.map((o) => o.nombre), ['Año Nuevo']);
 });
+
+test('el listado ordena sin que las tildes manden a nadie al final', () => {
+  const uid = makeUser(store, 'orden.rec@test.com').id;
+  for (const [nombre, apellidos] of [['Zoe', ''], ['Óscar', ''], ['Ángela', ''], ['Ana', 'Ruiz'], ['ana', 'Álvarez'], ['Pedro', '']]) {
+    d.crearPersona(uid, { ...base, nombre, apellidos });
+  }
+  assert.deepStrictEqual(d.personas(uid).map((p) => `${p.nombre} ${p.apellidos}`.trim()),
+    ['ana Álvarez', 'Ana Ruiz', 'Ángela', 'Óscar', 'Pedro', 'Zoe']);
+});

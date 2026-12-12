@@ -176,10 +176,15 @@ function guardarAjuste(uid, clave, valor) {
 const CAMPOS_PERSONA = ['nombre', 'apellidos', 'telefono', 'email', 'nac_dia', 'nac_mes', 'nac_anio',
   'genero', 'tono', 'no_escribir', 'motivo', 'notas'];
 
+// Orden alfabético en español: Ángela va con la A y Óscar con la O (SQLite, por
+// su cuenta, manda las vocales con tilde al final).
+const comparador = new Intl.Collator('es', { sensitivity: 'base', numeric: true });
+const alfabetico = (a, b) => comparador.compare(a || '', b || '');
+
 function personas(uid) {
   const filas = db.prepare(
     `SELECT * FROM rec_personas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE, apellidos COLLATE NOCASE`
-  ).all(uid);
+  ).all(uid).sort((a, b) => alfabetico(a.nombre, b.nombre) || alfabetico(a.apellidos, b.apellidos));
   const listas = db.prepare(
     `SELECT lp.lista_id, lp.persona_id FROM rec_lista_persona lp JOIN rec_listas l ON l.id = lp.lista_id WHERE l.user_id = ?`
   ).all(uid);
@@ -241,7 +246,7 @@ function listas(uid) {
     `SELECT l.id, l.nombre, COUNT(lp.persona_id) AS personas
        FROM rec_listas l LEFT JOIN rec_lista_persona lp ON lp.lista_id = l.id
       WHERE l.user_id = ? GROUP BY l.id ORDER BY l.nombre COLLATE NOCASE`
-  ).all(uid);
+  ).all(uid).sort((a, b) => alfabetico(a.nombre, b.nombre));
 }
 function lista(uid, id) {
   return db.prepare(`SELECT * FROM rec_listas WHERE id = ? AND user_id = ?`).get(id, uid);

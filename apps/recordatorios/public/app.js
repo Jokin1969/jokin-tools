@@ -278,7 +278,7 @@ async function verPersonas() {
     </div>
     ${estado.listas.length ? `<p class="apagado pista">Para llenar una lista, arrastra a una persona por los seis puntitos <span class="asa-muestra">${ICONO_ASA}</span> y suéltala sobre la tarjeta. Si hay varias marcadas, van todas juntas.</p>` : ''}
     <div class="barra">
-      <input id="p-q" type="search" placeholder="Buscar: ana OR luis, garcía AND maría…" title="Busca por nombre, apellidos, correo o teléfono. Varias palabras seguidas (o con AND) tienen que estar todas; con OR basta una." value="${esc(f.q)}" style="min-width:300px">
+      <input id="p-q" type="search" placeholder="Buscar: (ana OR luis) ruiz NOT marta…" title="Busca por nombre, apellidos, correo o teléfono. Varias palabras seguidas (o con AND) tienen que estar todas; con OR basta una; NOT excluye; los paréntesis agrupan." value="${esc(f.q)}" style="min-width:320px">
       <select id="p-tono"><option value="">Todos los tonos</option>${Object.entries(TONOS).map(([k, v]) => `<option value="${k}" ${k === f.tono ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <button class="btn${f.porMes ? ' primario' : ''}" id="p-meses" title="Agrupa el listado por el mes del cumpleaños">Agrupar por meses</button>
       <button class="btn" id="p-plegar" ${f.porMes ? '' : 'hidden'}></button>
@@ -323,42 +323,73 @@ async function verPersonas() {
 }
 
 const plano = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-// La búsqueda admite AND y OR (o «Y» y «O» en mayúsculas). Sin nada entre dos
-// palabras se entiende AND; OR separa alternativas: «ana garcía OR luis».
-function alternativasDe(q) {
-  const piezas = String(q || '').trim().split(/\s+/).filter(Boolean);
-  const alternativas = [[]];
-  for (const pieza of piezas) {
-    if (/^(or|O)$/i.test(pieza) && (pieza !== 'o')) { alternativas.push([]); continue; }
-    if (/^(and|Y)$/i.test(pieza) && (pieza !== 'y')) continue;
-    alternativas[alternativas.length - 1].push(pieza);
+// La búsqueda admite AND, OR, NOT y paréntesis (o «Y», «O», «NO» en mayúsculas).
+// Sin nada entre dos palabras se entiende AND: «(ana OR luis) ruiz NOT marta».
+// Mientras se escribe puede estar a medias (paréntesis sin cerrar, operador
+// suelto): lo que falta se ignora en vez de dar error.
+function arbolDeBusqueda(q) {
+  const esNumero = (t) => /^[\d+.-]+$/.test(t);
+  const fichas = [];
+  for (const pieza of String(q || '').replace(/([()])/g, ' $1 ').trim().split(/\s+/).filter(Boolean)) {
+    if (pieza === '(' || pieza === ')') fichas.push({ op: pieza });
+    else if (/^or$/i.test(pieza) || pieza === 'O') fichas.push({ op: 'or' });
+    else if (/^and$/i.test(pieza) || pieza === 'Y') fichas.push({ op: 'and' });
+    else if (/^not$/i.test(pieza) || pieza === 'NO') fichas.push({ op: 'not' });
+    else {
+      // Un teléfono escrito a trozos («600 11 22») se busca como un solo número.
+      const anterior = fichas[fichas.length - 1];
+      if (anterior && anterior.t && esNumero(anterior.t) && esNumero(pieza)) anterior.t += pieza;
+      else fichas.push({ t: pieza });
+    }
   }
-  return alternativas.filter((x) => x.length);
+  let i = 0;
+  const mira = () => fichas[i];
+  const unir = (tipo, lados) => { const v = lados.filter(Boolean); return v.length > 1 ? { tipo, lados: v } : v[0] || null; };
+  function disyuncion() {
+    const lados = [conjuncion()];
+    while (mira() && mira().op === 'or') { i++; lados.push(conjuncion()); }
+    return unir('or', lados);
+  }
+  function conjuncion() {
+    const lados = [];
+    while (mira() && mira().op !== 'or' && mira().op !== ')') {
+      if (mira().op === 'and') { i++; continue; }
+      lados.push(negacion());
+    }
+    return unir('and', lados);
+  }
+  function negacion() {
+    const f = mira();
+    if (f.op === 'not') { i++; const dentro = mira() && mira().op !== 'or' && mira().op !== ')' && mira().op !== 'and' ? negacion() : null; return dentro ? { tipo: 'not', dentro } : null; }
+    if (f.op === '(') { i++; const dentro = disyuncion(); if (mira() && mira().op === ')') i++; return dentro; }
+    i++;
+    return { tipo: 'termino', t: f.t };
+  }
+  const lados = [];
+  while (i < fichas.length) { if (mira().op === ')') { i++; continue; } lados.push(disyuncion()); }
+  return unir('and', lados);
 }
-function cumpleBusqueda(p, alternativas) {
-  if (!alternativas.length) return true;
+function cumpleBusqueda(p, arbol) {
+  if (!arbol) return true;
   const txt = plano(`${p.nombre} ${p.apellidos} ${p.email}`);
   const tel = p.telefono.replace(/\D/g, '');
-  return alternativas.some((terminos) => {
-    // Un teléfono escrito a trozos («600 11 22») se busca como un solo número.
-    if (terminos.every((t) => /^[\d+().-]+$/.test(t))) {
-      const cifras = terminos.join('').replace(/\D/g, '');
-      return cifras.length >= 3 && tel.includes(cifras);
-    }
-    return terminos.every((t) => {
-      const cifras = /^[\d+().-]+$/.test(t) ? t.replace(/\D/g, '') : '';
-      return txt.includes(plano(t)) || (cifras.length >= 3 && tel.includes(cifras));
-    });
-  });
+  const vale = (n) => {
+    if (n.tipo === 'or') return n.lados.some(vale);
+    if (n.tipo === 'and') return n.lados.every(vale);
+    if (n.tipo === 'not') return !vale(n.dentro);
+    const cifras = /^[\d+.-]+$/.test(n.t) ? n.t.replace(/\D/g, '') : '';
+    return txt.includes(plano(n.t)) || (cifras.length >= 3 && tel.includes(cifras));
+  };
+  return vale(arbol);
 }
 function personasFiltradas() {
   const f = estado.filtro;
-  const alternativas = alternativasDe(f.q);
+  const arbol = arbolDeBusqueda(f.q);
   return estado.personas.filter((p) => {
     if (f.lista === 'ninguna') { if (p.listas.length) return false; }
     else if (f.lista && !p.listas.includes(Number(f.lista))) return false;
     if (f.tono && p.tono !== f.tono) return false;
-    return cumpleBusqueda(p, alternativas);
+    return cumpleBusqueda(p, arbol);
   });
 }
 
