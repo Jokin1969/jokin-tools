@@ -181,3 +181,5 @@ tr.grupo input[type=checkbox] { margin: 0 10px 0 0; vertical-align: middle; curs
 .via-bloque summary { cursor: pointer; font-weight: 600; }
 .via-bloque[open] summary { margin-bottom: 4px; }
 input.de-ficha { background: #F3EFE6; color: var(--apagado); }
+.btn.azul { background: var(--azul); border-color: var(--azul); color: #fff; }
+.btn.azul:hover { background: var(--azul-osc); }

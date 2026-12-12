@@ -151,6 +151,12 @@ function enlaceWa(telefono, texto, prefijo) {
   return `https://wa.me/${n}?text=${encodeURIComponent(texto || '')}`;
 }
 
+// A un grupo no se puede apuntar con un enlace: WhatsApp se abre con el texto
+// ya escrito y el grupo se elige allí.
+function enlaceGrupo(texto) {
+  return `https://wa.me/?text=${encodeURIComponent(texto || '')}`;
+}
+
 // El servidor va en UTC; «las doce» son las doce de España.
 function ahoraEnMadrid(fecha = new Date()) {
   const partes = new Intl.DateTimeFormat('en-GB', {
@@ -338,6 +344,6 @@ const esVCard = (texto) => /^\s*BEGIN:VCARD/i.test(String(texto || ''));
 
 module.exports = {
   ZONA, esBisiesto, diaDelCumple, edadQueCumple, esRedondo, fechaValida, parseFecha,
-  vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, paisDelTelefono, telefonoBonito, ahoraEnMadrid, sumarDias,
+  vocalDeGenero, resolverFrase, telefonoWa, enlaceWa, enlaceGrupo, paisDelTelefono, telefonoBonito, ahoraEnMadrid, sumarDias,
   horaValida, generoDe, parsearImportacion, parsearVCard, esVCard
 };

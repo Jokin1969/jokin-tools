@@ -203,8 +203,8 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
     const x = cola[i];
     const hechos = cola.filter((c) => c.enviado).length;
     if (x._texto == null) { x._texto = x.enviado ? x.enviado.texto || x.texto : x.texto; x._mid = x.mensaje_id; }
-    const suyos = t.ocasion.mensajes.filter((m) => !!m.via === !!x.via && (!m.redondo || esRedondo(x.edad)));
-    const opciones = (suyos.length ? suyos : t.ocasion.mensajes).map((m) =>
+    const suyos = t.ocasion.mensajes.filter((m) => !m.grupo && !!m.via === !!x.via && (!m.redondo || esRedondo(x.edad)));
+    const opciones = (suyos.length ? suyos : t.ocasion.mensajes.filter((m) => !m.grupo)).map((m) =>
       `<button data-mid="${m.id}" class="${m.id === x._mid ? 'activa' : ''}" title="${esc(TONOS[m.tono])}">${m.redondo ? '🎉 ' : ''}${esc(m.titulo)}</button>`).join('');
     caja.innerHTML = `
       <div class="caja-cab"><h3>${esc(t.ocasion.nombre)}</h3><span class="apagado">${i + 1} de ${cola.length} · ${hechos} enviados</span><span class="hueco"></span>
@@ -221,9 +221,11 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
       <div class="tanda-acciones">
         ${x.wa ? `<a class="btn verde grande" id="t-wa" target="_blank" rel="noopener" href="#">${x.enviado ? 'Abrir WhatsApp otra vez' : x.via ? `Enviar por WhatsApp a ${esc(x.via.nombre)}` : 'Enviar por WhatsApp'}</a>`
                : `<span class="pastilla ambar">No tiene un teléfono válido</span>`}
+        ${x.grupo ? `<a class="btn azul grande" id="t-grupo" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(x.grupo.texto)}" title="Se abre WhatsApp con el mensaje escrito; el grupo lo eliges tú allí">Enviar al grupo «${esc(x.grupo.nombre)}»</a>` : ''}
         ${x.enviado ? `<button class="btn peligro" data-t="deshacer">Quitar del registro</button>`
                     : `<button class="btn" data-t="otro">Ya le escribí por otro sitio</button>`}
       </div>
+      ${x.grupo ? `<p class="apagado" style="font-size:14px;margin:8px 0 0">Al grupo irá: «${esc(x.grupo.texto)}». WhatsApp se abre con ese texto y el grupo lo eliges allí.</p>` : ''}
       <div class="modal-pie">
         <button class="btn" data-t="ant" ${i === 0 ? 'disabled' : ''}>← Anterior</button>
         <span class="hueco"></span>
@@ -236,8 +238,10 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
 
   const titulo = (x) => (t.ocasion.mensajes.find((m) => m.id === x._mid) || {}).titulo || '';
   async function apuntar(x, canal) {
-    await api('/envios', { method: 'POST', body: { ocasion_id: t.ocasion.id, persona_id: x.id, anio: t.fecha.anio, canal, texto: x._texto, mensaje: titulo(x) } });
-    if (!x.enviado) x.enviado = { hecho_en: new Date().toISOString().slice(0, 19).replace('T', ' '), canal, texto: x._texto };
+    const alGrupo = canal === 'grupo';
+    const texto = alGrupo ? x.grupo.texto : x._texto;
+    await api('/envios', { method: 'POST', body: { ocasion_id: t.ocasion.id, persona_id: x.id, anio: t.fecha.anio, canal, texto, mensaje: alGrupo ? x.grupo.mensaje : titulo(x) } });
+    if (!x.enviado) x.enviado = { hecho_en: new Date().toISOString().slice(0, 19).replace('T', ' '), canal, texto };
   }
   const avanzar = () => {
     const sig = cola.findIndex((c, k) => k > i && !c.enviado);
@@ -256,6 +260,10 @@ async function abrirTanda(ocasionId, fechaIso, soloPersona) {
     // El enlace verde abre WhatsApp por sí mismo; aquí solo se apunta.
     if (e.target.closest('#t-wa')) {
       await apuntar(x, 'whatsapp');
+      return avanzar();
+    }
+    if (e.target.closest('#t-grupo')) {
+      await apuntar(x, 'grupo');
       return avanzar();
     }
     const a = e.target.closest('[data-t]');
@@ -586,7 +594,7 @@ async function fichaPersona(p) {
   const resumenFelicitada = !p ? '' : felicitaciones.length
     ? `<p class="felicitada si">🎂 Felicitada por su cumpleaños <b>${felicitaciones.length} ${felicitaciones.length === 1 ? 'vez' : 'veces'}</b>: ${felicitaciones.map((h) => `${h.anio} <span class="apagado">(${esc(cuando(h.hecho_en))})</span>`).join(' · ')}</p>`
     : '<p class="felicitada no">Todavía no se le ha felicitado ningún cumpleaños.</p>';
-  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [], via_nombre: '', via_relacion: '', via_telefono: '', via_persona_id: null };
+  const v = p || { nombre: '', apellidos: '', telefono: '', email: '', genero: '', tono: 'general', notas: '', motivo: '', no_escribir: 0, listas: [], via_nombre: '', via_relacion: '', via_telefono: '', via_persona_id: null, grupo: '' };
   const caja = abrirModal(`
     <h3>${p ? esc(nombreDe(p)) : 'Añadir persona'}</h3>
     ${resumenFelicitada}
@@ -599,6 +607,10 @@ async function fichaPersona(p) {
       <div><label>Tono del mensaje</label><select id="f-tono">${Object.entries(TONOS).map(([k, t]) => `<option value="${k}" ${v.tono === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     ${estado.listas.length ? `<label>Listas</label><div class="opciones">${estado.listas.map((l) => `<label style="margin:0;font-family:inherit;font-size:14px;color:inherit"><input type="checkbox" data-lista="${l.id}" ${v.listas.includes(l.id) ? 'checked' : ''}> ${esc(l.nombre)}</label>`).join('')}</div>` : ''}
     <label>Notas (salen antes de escribirle)</label><textarea id="f-notas" rows="2">${esc(v.notas)}</textarea>
+    <label>Grupo de WhatsApp donde se le felicita <span class="apagado" style="font-family:var(--serif)">· opcional</span></label>
+    <input id="f-grupo" value="${esc(v.grupo || '')}" placeholder="Familia, Compañeros del laboratorio…" style="width:100%" list="f-grupos">
+    <datalist id="f-grupos">${[...new Set(estado.personas.map((q) => q.grupo).filter(Boolean))].map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+    <p class="apagado" style="font-size:13.5px;margin:4px 0 0">Si pones un grupo, además del botón de escribirle directamente tendrás otro para felicitarle en el grupo, con el mensaje «para grupo».</p>
     <details class="via-bloque" ${v.via_telefono ? 'open' : ''}>
       <summary>Se le escribe a través de otra persona ${v.via_telefono ? `<span class="pastilla azul">${esc(v.via_nombre)}</span>` : '<span class="apagado">· para menores o quien no tiene móvil</span>'}</summary>
       <p class="apagado" style="font-size:14px;margin:6px 0 0">El WhatsApp se manda a esa persona —su madre, su padre, un familiar— para que se lo transmita, con los mensajes «para transmitir». Déjalo vacío para escribirle directamente.</p>
@@ -623,7 +635,7 @@ async function fichaPersona(p) {
       nombre: $('#f-nombre').value, apellidos: $('#f-apellidos').value, nacimiento: $('#f-nac').value, telefono: $('#f-tel').value,
       email: $('#f-email').value, genero: $('#f-genero').value, tono: $('#f-tono').value, notas: $('#f-notas').value,
       no_escribir: $('#f-no').checked, motivo: $('#f-motivo').value,
-      via_nombre: $('#f-via-nombre').value, via_relacion: $('#f-via-relacion').value, via_telefono: $('#f-via-telefono').value, via_persona_id: $('#f-via-persona').value,
+      via_nombre: $('#f-via-nombre').value, via_relacion: $('#f-via-relacion').value, via_telefono: $('#f-via-telefono').value, via_persona_id: $('#f-via-persona').value, grupo: $('#f-grupo').value,
       listas: $$('[data-lista]', caja).filter((c) => c.checked).map((c) => Number(c.dataset.lista))
     };
     await api(p ? `/personas/${p.id}` : '/personas', { method: p ? 'PUT' : 'POST', body });
@@ -751,6 +763,7 @@ async function verOcasiones() {
         <button class="btn" data-accion="ocasion" data-id="${o.id}">Editar</button></div>
       ${o.mensajes.map((m) => `<div class="mensaje"><div class="caja-cab"><b>${esc(m.titulo)}</b> ${pastillaTono(m.tono)}
           ${m.redondo ? '<span class="pastilla decada" title="Sale por defecto solo cuando cumple 18, 30, 40, 50…">🎉 Cumpleaños redondo</span>' : ''}
+          ${m.grupo ? '<span class="pastilla azul" title="Es el que se manda al grupo de WhatsApp de quien tiene un grupo en su ficha">👥 Para grupo</span>' : ''}
           ${m.via ? '<span class="pastilla azul" title="Se manda a otra persona (su madre, su padre…) para que se lo transmita">Para transmitir</span>' : ''}
           ${m.por_defecto ? '<span class="pastilla hecho">Por defecto para ese tono</span>' : ''}<span class="hueco"></span>
           <button class="btn enlace" data-accion="mensaje" data-ocasion="${o.id}" data-id="${m.id}">Editar</button>
@@ -791,7 +804,7 @@ function ventanaOcasion(o) {
 
 function ventanaMensaje(ocasionId, id) {
   const o = estado.ocasiones.find((x) => x.id === ocasionId);
-  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0, via: 0, redondo: 0 };
+  const m = id ? o.mensajes.find((x) => x.id === id) : { titulo: '', texto: '', tono: 'general', por_defecto: 0, via: 0, redondo: 0, grupo: 0 };
   const caja = abrirModal(`
     <h3>${id ? 'Editar mensaje' : 'Nuevo mensaje'} · ${esc(o.nombre)}</h3>
     <div class="fila"><div><label>Título (solo lo ves tú)</label><input id="m-titulo" value="${esc(m.titulo)}" placeholder="Para la familia"></div>
@@ -799,6 +812,7 @@ function ventanaMensaje(ocasionId, id) {
     <label>Texto</label><textarea id="m-texto" rows="5">${esc(m.texto)}</textarea>
     <p class="apagado" style="font-size:14px;margin:6px 0">Así queda: <span id="m-f"></span><br>y así: <span id="m-m"></span></p>
     ${o.tipo === 'cumple' ? `<label class="casilla"><input type="checkbox" id="m-redondo" ${m.redondo ? 'checked' : ''}> 🎉 Es para cumpleaños redondos: sale solo cuando cumple 18, 30, 40, 50… <span class="apagado">· usa #edad#</span></label>` : ''}
+    <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-grupo" ${m.grupo ? 'checked' : ''}> 👥 Es «para grupo»: el que se manda al grupo de WhatsApp, a la vista de todos</label>
     <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-via" ${m.via ? 'checked' : ''}> Es «para transmitir»: se manda a otra persona (su madre, su padre…) para que se lo diga <span class="apagado">· usa #destinatario#</span></label>
     <label class="casilla" style="margin-top:8px"><input type="checkbox" id="m-defecto" ${m.por_defecto ? 'checked' : ''}> Es el que sale por defecto para las personas de este tono</label>
     <div class="modal-pie"><button class="btn" id="m-cancelar">Cancelar</button><button class="btn primario" id="m-guardar">Guardar</button></div>`);
@@ -811,7 +825,7 @@ function ventanaMensaje(ocasionId, id) {
   $('#m-texto', caja).oninput = previa; $('#m-via', caja).onchange = previa; if ($('#m-redondo', caja)) $('#m-redondo', caja).onchange = previa; previa();
   $('#m-cancelar', caja).onclick = cerrarModal;
   $('#m-guardar', caja).onclick = intentar(async () => {
-    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked, via: $('#m-via').checked, redondo: !!($('#m-redondo') && $('#m-redondo').checked) };
+    const body = { titulo: $('#m-titulo').value, texto: $('#m-texto').value, tono: $('#m-tono').value, por_defecto: $('#m-defecto').checked, via: $('#m-via').checked, redondo: !!($('#m-redondo') && $('#m-redondo').checked), grupo: $('#m-grupo').checked };
     await api(`/ocasiones/${ocasionId}/mensajes${id ? '/' + id : ''}`, { method: id ? 'PUT' : 'POST', body });
     cerrarModal(); avisar('Mensaje guardado.'); verOcasiones();
   });

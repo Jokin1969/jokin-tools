@@ -16,13 +16,26 @@ const porOtro = (p) => !!String((p && p.via_telefono) || '').trim();
 const telefonoDe = (p) => (porOtro(p) ? p.via_telefono : p.telefono);
 // En un cumpleaños redondo (18, 30, 40…) mandan los mensajes «redondos» si
 // los hay; el resto de los años esos mensajes no salen nunca por defecto.
+// Los mensajes «para grupo» no salen nunca como mensaje directo.
 function mensajePara(ocasion, persona, edad = null) {
-  const todos = ocasion.mensajes || [];
+  const deGrupo = (ocasion.mensajes || []).filter((m) => m.grupo);
+  const todos = (ocasion.mensajes || []).filter((m) => !m.grupo);
+  if (!todos.length) return deGrupo[0] || null;
   const suyos = todos.filter((m) => !!m.via === porOtro(persona));
   const grupo = suyos.length ? suyos : todos;
   const redondos = L.esRedondo(edad) ? grupo.filter((m) => m.redondo) : [];
   const corrientes = grupo.filter((m) => !m.redondo);
   const ms = redondos.length ? redondos : corrientes.length ? corrientes : grupo;
+  const de = (tono) => ms.find((m) => m.tono === tono && m.por_defecto) || ms.find((m) => m.tono === tono);
+  return de(persona.tono) || de('general') || ms[0] || null;
+}
+
+// El mensaje que iría al grupo de esa persona: el «para grupo» de su tono, o
+// el general, o el primero que haya. Sin grupo en su ficha, o sin mensajes
+// «para grupo» en la ocasión, no hay.
+function mensajeDeGrupo(ocasion, persona) {
+  if (!String((persona && persona.grupo) || '').trim()) return null;
+  const ms = (ocasion.mensajes || []).filter((m) => m.grupo);
   const de = (tono) => ms.find((m) => m.tono === tono && m.por_defecto) || ms.find((m) => m.tono === tono);
   return de(persona.tono) || de('general') || ms[0] || null;
 }
@@ -53,10 +66,12 @@ function destinatarios(uid, ocasion, fecha, todas = d.personas(uid)) {
       const edad = ocasion.tipo === 'cumple' ? L.edadQueCumple(p.nac_anio, fecha.anio) : null;
       const m = mensajePara(ocasion, p, edad);
       const e = enviados.get(p.id);
+      const mg = mensajeDeGrupo(ocasion, p);
       return {
         id: p.id, nombre: p.nombre, apellidos: p.apellidos, tono: p.tono, genero: p.genero,
         telefono: telefonoDe(p), pais: L.paisDelTelefono(p.telefono, prefijo), wa: L.telefonoWa(telefonoDe(p), prefijo), tieneWhatsapp: !!L.telefonoWa(telefonoDe(p), prefijo),
         via: porOtro(p) ? { nombre: p.via_nombre, relacion: p.via_relacion } : null,
+        grupo: mg ? { nombre: p.grupo, mensaje: mg.titulo, texto: L.resolverFrase(mg.texto, p, edad) } : null,
         email: p.email, notas: p.notas, edad,
         mensaje_id: m ? m.id : null,
         mensaje: m ? m.titulo : '',
@@ -134,4 +149,4 @@ function resumen(uid, hoy, todas = d.personas(uid)) {
   };
 }
 
-module.exports = { TONOS, porOtro, telefonoDe, mensajePara, cumpleEn, tocaHoy, destinatarios, ocasionesDelDia, calendario, resumen };
+module.exports = { TONOS, porOtro, telefonoDe, mensajePara, mensajeDeGrupo, cumpleEn, tocaHoy, destinatarios, ocasionesDelDia, calendario, resumen };

@@ -68,6 +68,11 @@ function construir(ocasion, fecha, destinatarios) {
         ${nota}
         <div style="background:#F2EDE3;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:15px;color:#1A2535;white-space:pre-wrap">${esc(p.texto)}</div>
         ${accion}
+        ${p.grupo ? `<div style="border-top:1px dashed #D4C9B5;margin-top:14px;padding-top:12px">
+          <div style="font-size:13px;color:#5A6D82;margin-bottom:6px">O en el grupo <b>${esc(p.grupo.nombre)}</b>: «${esc(p.grupo.texto)}»</div>
+          ${boton(`${baseUrl()}/recordatorios/enviar-grupo/${testigo(ocasion.id, p.id, fecha.anio)}`, 'Enviar al grupo', '#1B6CA8')}
+          <div style="font-size:12px;color:#8A8170;margin-top:6px">Se abre WhatsApp con el mensaje escrito; el grupo lo eliges tú allí.</div>
+        </div>` : ''}
       </div>`;
     }).join('');
   } else {

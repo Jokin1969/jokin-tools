@@ -55,7 +55,9 @@ test('al entrar existe la ocasión de cumpleaños con un mensaje por tono', asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.length, 1);
   assert.equal(r.body[0].tipo, 'cumple');
-  assert.deepEqual(r.body[0].mensajes.filter((m) => !m.via && !m.redondo).map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  assert.deepEqual(r.body[0].mensajes.filter((m) => !m.via && !m.redondo && !m.grupo).map((m) => m.tono).sort(), ['cercano', 'general', 'personal']);
+  // …otro, corto, para felicitar en un grupo…
+  assert.equal(r.body[0].mensajes.filter((m) => m.grupo).length, 1);
   // …otro para los cumpleaños redondos…
   assert.equal(r.body[0].mensajes.filter((m) => m.redondo).length, 1);
   // …y uno más «para transmitir», para quien recibe el mensaje a través de otra persona.
@@ -258,4 +260,33 @@ test('el intermediario se puede elegir de la lista y su teléfono se lee siempre
   const fichas = (await j(await call('GET', `${R}/api/personas`, { user: U3 }))).body;
   assert.equal(fichas.find((x) => x.id === leo).via_persona_id, null);
   assert.equal((await deLeo()).via.nombre, 'Marta');
+});
+
+test('quien tiene un grupo en su ficha puede felicitarse en el grupo, con su mensaje y sin número', async () => {
+  const U4 = makeUser(store, 'grupo.rutas@test.com');
+  U4.cookie = `jt_sid=${store.createSession(U4.id).sid}`;
+  const oc = (await j(await call('GET', `${R}/api/ocasiones`, { user: U4 }))).body[0];
+  const alta = async (body) => (await j(await call('POST', `${R}/api/personas`, { user: U4, body }))).body.id;
+  const pepe = await alta({ nombre: 'Pepe', apellidos: 'Pérez', telefono: '600111222', nacimiento: '31/12/1977', grupo: 'Familia' });
+  const sola = await alta({ nombre: 'Sara', telefono: '600333444', nacimiento: '31/12/1979' });
+  const anio = L.ahoraEnMadrid().anio;
+  const t = (await j(await call('GET', `${R}/api/tanda/${oc.id}?fecha=${anio}-12-31`, { user: U4 }))).body.destinatarios;
+  const p = t.find((x) => x.id === pepe);
+  assert.deepEqual(p.grupo, { nombre: 'Familia', mensaje: 'Para el grupo', texto: '¡Felicidades, Pepe! 🎉' });
+  // El mensaje directo sigue siendo el suyo, no el del grupo.
+  assert.equal(p.wa, '34600111222');
+  assert.ok(!oc.mensajes.find((m) => m.id === p.mensaje_id).grupo);
+  assert.equal(t.find((x) => x.id === sola).grupo, null);
+
+  // El botón del correo: sin entrar, apunta y abre WhatsApp sin número, con el texto.
+  const T = require('../apps/recordatorios/testigo');
+  const r = await fetch(`${base}${R}/enviar-grupo/${T.testigo(oc.id, pepe, anio)}`, { redirect: 'manual' });
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('location'), `https://wa.me/?text=${encodeURIComponent('¡Felicidades, Pepe! 🎉')}`);
+  const h = (await j(await call('GET', `${R}/api/personas/${pepe}/historial`, { user: U4 }))).body;
+  assert.equal(h.length, 1);
+  assert.equal(h[0].canal, 'grupo');
+  // Quien no tiene grupo no tiene ese botón.
+  assert.equal((await fetch(`${base}${R}/enviar-grupo/${T.testigo(oc.id, sola, anio)}`, { redirect: 'manual' })).status, 409);
+  assert.equal((await fetch(`${base}${R}/enviar-grupo/nada.de.nada`, { redirect: 'manual' })).status, 404);
 });
