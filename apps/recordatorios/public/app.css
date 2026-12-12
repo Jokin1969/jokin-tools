@@ -164,3 +164,7 @@ tr.grupo .flecha { display: inline-block; width: 18px; }
 .icono.gris { color: #8A8170; }
 tr.omitida td { background: #F3EFE6; }
 tr.omitida td:not(.acc) { opacity: .55; }
+.fijo { position: sticky; top: var(--alto-cabecera, 60px); z-index: 15; background: var(--bg); padding: 12px 0 2px; margin-top: -12px; box-shadow: 0 8px 8px -8px rgba(0,0,0,.18); }
+.fijo .barra { margin-bottom: 8px; }
+@media (max-width: 640px), (max-height: 560px) { .fijo { position: static; box-shadow: none; } }
+.cabecera { background: var(--bg); }

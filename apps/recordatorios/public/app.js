@@ -274,6 +274,7 @@ async function verPersonas() {
   [estado.personas, estado.listas] = await Promise.all([api('/personas'), api('/listas')]);
   const f = estado.filtro;
   $('#vista').innerHTML = `
+    <div class="fijo" id="p-fijo">
     <div class="listas-tarjetas" id="p-listas">
       <button class="tarjeta-lista${f.lista ? '' : ' activa'}" data-ver-lista=""><span class="num">${estado.personas.length}</span><span class="rot">Todas</span></button>
       ${estado.listas.map((l) => `<button class="tarjeta-lista${String(l.id) === f.lista ? ' activa' : ''}" data-ver-lista="${l.id}" data-soltar="${l.id}" title="Pulsa para ver solo esta lista. Arrastra personas aquí para meterlas."><span class="num">${l.personas}</span><span class="rot">${esc(l.nombre)}</span></button>`).join('')}
@@ -292,7 +293,9 @@ async function verPersonas() {
       <button class="btn" data-accion="importar">Importar</button>
       <button class="btn primario" data-accion="persona">Añadir persona</button>
     </div>
+    </div>
     <div id="p-tabla"></div>`;
+  ajustarFijo();
   $('#p-q').addEventListener('input', (e) => { f.q = e.target.value; tablaPersonas(); });
   $$('[data-ver-lista]').forEach((t) => {
     t.addEventListener('click', () => {
@@ -409,6 +412,13 @@ function personasFiltradas() {
 const decada = (edad) => (edad && edad % 10 === 0 ? ` <span class="pastilla decada" title="Cumple una década redonda: quizá quieras decirlo en el mensaje">🎉 cambia de década: ${edad}</span>` : '');
 const ICONO_ASA = '<svg viewBox="0 0 16 24" width="12" height="18" fill="currentColor"><circle cx="4" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4" cy="19" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 let arrastradas = [];   // ids de las personas que se están arrastrando ahora
+// Las tarjetas de listas y la barra de búsqueda se quedan pegadas bajo la
+// cabecera al bajar por el listado; la altura de la cabecera cambia con el ancho.
+function ajustarFijo() {
+  const cab = document.querySelector('.cabecera');
+  if (cab) document.documentElement.style.setProperty('--alto-cabecera', `${cab.offsetHeight}px`);
+}
+window.addEventListener('resize', ajustarFijo);
 const ICONO_OJO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const ICONO_OJO_TACHADO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.5 6.6C3.6 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
 const ICONO_LAPIZ = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
