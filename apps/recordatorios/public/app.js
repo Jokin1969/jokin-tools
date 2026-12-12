@@ -600,8 +600,9 @@ function ventanaOcasion(o) {
       <div><label>Mes</label><select id="o-mes">${MESES.map((m, i) => `<option value="${i + 1}" ${v.mes === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
       <div><label>Año (vacío: todos)</label><input id="o-anio" type="number" min="2024" max="2100" value="${v.anio || ''}"></div></div>
     <label>A quién</label><select id="o-lista" style="width:100%"><option value="">A todas las personas</option>${estado.listas.map((l) => `<option value="${l.id}" ${v.lista_id === l.id ? 'selected' : ''}>Lista: ${esc(l.nombre)} (${l.personas})</option>`).join('')}</select>`}
-    <div class="fila"><div><label>Avisarme a partir de las (hora de España)</label><input id="o-hora" type="time" value="${esc(v.hora)}"></div>
-      <div><label style="font-family:inherit;font-size:15px;color:inherit"><input type="checkbox" id="o-activa" ${v.activa ? 'checked' : ''}> Activa</label></div></div>
+    <label>Avisarme por correo a partir de las (hora de España)</label>
+    <input id="o-hora" type="time" value="${esc(v.hora)}" style="width:150px">
+    <label class="casilla"><input type="checkbox" id="o-activa" ${v.activa ? 'checked' : ''}> Activa <span class="apagado">· si la desmarcas, no llega el aviso</span></label>
     <div class="modal-pie">${o && !cumple ? '<button class="btn peligro" id="o-borrar">Borrar</button>' : ''}<span class="hueco"></span>
       <button class="btn" id="o-cancelar">Cancelar</button><button class="btn primario" id="o-guardar">Guardar</button></div>`);
   $('#o-cancelar', caja).onclick = cerrarModal;
